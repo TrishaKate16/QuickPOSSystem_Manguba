@@ -48,6 +48,7 @@
           <button class="inventory-nav-action" id="openSalesReports" data-workspace="sales-reports" type="button"><span aria-hidden="true">▥</span>Sales reports</button>
           <button class="inventory-nav-action" id="openHistory" data-workspace="sales-transactions" type="button"><span aria-hidden="true">▤</span>Sales transactions</button>
           <button class="inventory-nav-action" id="openCashierReports" data-workspace="cashier-report" type="button"><span aria-hidden="true">▧</span>Cashier report</button>
+          <a href="/dashboard#audit-trail" data-workspace="audit-trail"><span aria-hidden="true">▤</span>Audit trail</a>
           <a href="/users"><span aria-hidden="true">♙</span>User management</a>
         </nav>
         <div class="inventory-sidebar-note">
@@ -112,11 +113,22 @@
           <div class="total-row"><span>Total</span><strong id="totalAmount">₱0.00</strong></div>
           <label for="paymentAmount">Amount paid</label>
           <div class="payment-control"><span>₱</span><input id="paymentAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
+          <label for="paymentMethod">Payment method</label>
+          <select class="customer-select" id="paymentMethod">
+            <option value="cash">Cash</option><option value="card">Card</option><option value="e_wallet">E-wallet</option>
+          </select>
           <div class="summary-row change-row"><span>Change</span><strong id="changeAmount">₱0.00</strong></div>
           <div class="cart-actions">
             <button class="clear-button" id="clearCart" type="button">Clear</button>
             <button class="checkout-button" id="checkoutButton" type="button" disabled>Complete Sale</button>
           </div>
+          <details class="pos-shortcuts">
+            <summary>Keyboard shortcuts</summary>
+            <div><kbd>F2</kbd> Search products <kbd>Enter</kbd> Add matching result</div>
+            <div><kbd>F3</kbd> Add selected product <kbd>Alt</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> Change selected cart quantity</div>
+            <div><kbd>Delete</kbd> Remove selected cart item <kbd>Ctrl</kbd> + <kbd>Backspace</kbd> Clear cart</div>
+            <div><kbd>F6</kbd> Focus payment <kbd>F7</kbd> Complete sale <kbd>F8</kbd> Print receipt</div>
+          </details>
         </div>
       </aside>
       {{else if isStaff}}
@@ -140,7 +152,9 @@
             <div class="history-filters">
               <label>From <input id="reportFrom" type="date"></label>
               <label>To <input id="reportTo" type="date"></label>
+              <label>Summary <select id="reportPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
               <button id="filterReport" type="button">Apply</button>
+              <button id="exportReport" type="button">Export CSV</button>
             </div>
             <div class="report-content" id="reportContent">Loading report...</div>
           </section>
@@ -149,18 +163,56 @@
               <div><p>Sales</p><h1>Sales transactions</h1></div>
             </div>
             <div class="history-filters">
+              <label>Search <input id="historySearch" type="search" placeholder="Transaction, cashier, customer, product"></label>
               <label>From <input id="historyFrom" type="date"></label>
               <label>To <input id="historyTo" type="date"></label>
+              <label>Payment
+                <select id="historyPaymentMethod"><option value="">All methods</option><option value="cash">Cash</option><option value="card">Card</option><option value="e_wallet">E-wallet</option></select>
+              </label>
+              <label>Status
+                <select id="historyStatus"><option value="">All statuses</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>
+              </label>
+              <label>Rows <select id="historyPageSize"><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+              <label>Sort <select id="historySort"><option value="sale_date:DESC">Newest</option><option value="sale_date:ASC">Oldest</option><option value="total_amount:DESC">Highest total</option><option value="total_amount:ASC">Lowest total</option><option value="sale_id:DESC">Transaction ID</option></select></label>
               <button id="filterHistory" type="button">Apply</button>
+              <button id="clearHistoryFilters" type="button">Clear</button>
             </div>
             <div class="history-table-wrap">
-              <table class="data-table"><thead><tr><th>Transaction</th><th>Date</th><th>Cashier</th><th>Customer</th><th>Total</th><th></th></tr></thead>
-                <tbody id="historyRows"><tr><td colspan="6">Loading transactions...</td></tr></tbody>
+              <table class="data-table"><thead><tr><th>Transaction</th><th>Date</th><th>Cashier</th><th>Customer</th><th>Items</th><th>Payment</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody id="historyRows"><tr><td colspan="9">Loading transactions...</td></tr></tbody>
               </table>
             </div>
             <div class="history-pagination">
-              <button id="historyPrevious" type="button">Previous</button><span id="historyPageInfo">Page 1</span>
+              <button id="historyPrevious" type="button">Previous</button><span id="historyPageInfo">Page 1 of 1</span>
+              <label>Page <input id="historyPageNumber" type="number" min="1" value="1"></label>
+              <button id="historyGoPage" type="button">Go</button>
               <button id="historyNext" type="button">Next</button>
+            </div>
+          </section>
+          <section class="admin-page-workspace audit-workspace" id="adminAuditWorkspace" hidden>
+            <div class="admin-page-heading"><div><p>Administration</p><h1>Audit trail</h1></div></div>
+            <div class="history-filters">
+              <label>Search <input id="auditSearch" type="search" placeholder="User, activity, description, record"></label>
+              <label>Activity
+                <select id="auditAction"><option value="">All activities</option></select>
+              </label>
+              <label>From <input id="auditFrom" type="date"></label>
+              <label>To <input id="auditTo" type="date"></label>
+              <label>Rows <select id="auditPageSize"><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+              <label>Sort <select id="auditSort"><option value="createdAt:DESC">Newest</option><option value="createdAt:ASC">Oldest</option><option value="action:ASC">Activity</option><option value="entity_id:ASC">Record ID</option></select></label>
+              <button id="filterAudit" type="button">Apply</button>
+              <button id="clearAuditFilters" type="button">Clear</button>
+            </div>
+            <div class="history-table-wrap">
+              <table class="data-table"><thead><tr><th>Date and time</th><th>User</th><th>Activity</th><th>Description</th><th>Record</th></tr></thead>
+                <tbody id="auditRows"><tr><td colspan="5">Loading audit trail...</td></tr></tbody>
+              </table>
+            </div>
+            <div class="history-pagination">
+              <button id="auditPrevious" type="button">Previous</button><span id="auditPageInfo">Page 1 of 1</span>
+              <label>Page <input id="auditPageNumber" type="number" min="1" value="1"></label>
+              <button id="auditGoPage" type="button">Go</button>
+              <button id="auditNext" type="button">Next</button>
             </div>
           </section>
           </div>
@@ -209,7 +261,7 @@
       <div class="receipt-content" id="receiptContent"></div>
       <div class="receipt-actions">
         <button id="printReceipt" type="button">Print Receipt</button>
-        <button id="closeReceipt" type="button">Close</button>
+        <button id="closeReceipt" type="button">Done</button>
       </div>
     </div>
   </div>

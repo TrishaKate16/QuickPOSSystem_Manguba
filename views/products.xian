@@ -12,6 +12,7 @@
         <a href="/dashboard#sales-reports"><span aria-hidden="true">▥</span>Sales reports</a>
         <a href="/dashboard#sales-transactions"><span aria-hidden="true">▤</span>Sales transactions</a>
         <a href="/dashboard#cashier-report"><span aria-hidden="true">▧</span>Cashier report</a>
+        <a href="/dashboard#audit-trail"><span aria-hidden="true">▤</span>Audit trail</a>
         <a href="/users"><span aria-hidden="true">♙</span>User management</a>
       </nav>
       <div class="inventory-sidebar-note">
@@ -66,6 +67,10 @@
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
+            <select id="productSort" aria-label="Sort products">
+              <option value="product_name:ASC">Name A–Z</option><option value="product_name:DESC">Name Z–A</option><option value="price:ASC">Price low to high</option><option value="price:DESC">Price high to low</option><option value="stock_quantity:ASC">Stock low to high</option>
+            </select>
+            <select id="productPageSize" aria-label="Rows per page"><option>10</option><option selected>25</option><option>50</option><option>100</option></select>
             <button type="button" id="resetFilters">Reset</button>
           </div>
           <div class="inventory-table-wrap">
@@ -79,6 +84,13 @@
             </table>
           </div>
           <p class="inventory-results" id="productResults" aria-live="polite"></p>
+          <div class="table-pagination">
+            <button type="button" id="productPrevious" disabled>Previous</button>
+            <span id="productPageInfo">Page 1 of 1</span>
+            <label>Page <input id="productPageNumber" type="number" min="1" value="1"></label>
+            <button type="button" id="productGoPage">Go</button>
+            <button type="button" id="productNext" disabled>Next</button>
+          </div>
         </section>
       </section>
     </main>

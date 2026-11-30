@@ -47,12 +47,14 @@ import {
 } from "../controllers/authController.js";
 import { createUser, getUsers, updateUser, userManagementPage } from "../controllers/userController.js";
 import { productManagementPage } from "../controllers/productController.js";
+import { getAuditLogs } from "../controllers/auditController.js";
 import {
   completeSale,
   getAdminReport,
   getSaleReceipt,
   getSales,
   getStaffActivities,
+  cancelSale,
 } from "../controllers/salesController.js";
 import {
   claimPurchaseRequest,
@@ -115,6 +117,8 @@ router.post("/api/customer/purchase-requests", requireCustomer, createPurchaseRe
 router.get("/api/cashier/purchase-requests", requireCashier, getCashierPurchaseRequests);
 router.post("/api/cashier/purchase-requests/:requestId/claim", requireCashier, claimPurchaseRequest);
 router.get("/api/admin/reports", requireAdmin, getAdminReport);
+router.get("/api/admin/audit", requireAdmin, getAuditLogs);
+router.post("/api/admin/sales/:saleId/cancel", requireAdmin, cancelSale);
 router.get("/api/admin/users", requireAdmin, getUsers);
 router.post("/api/admin/users", requireAdmin, createUser);
 router.put("/api/admin/users/:userId", requireAdmin, updateUser);

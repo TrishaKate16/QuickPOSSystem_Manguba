@@ -8,6 +8,7 @@ import {
   CustomerPurchaseRequest,
   sequelize,
 } from "../models/index.js";
+import { recordAudit } from "../services/auditService.js";
 
 class SaleError extends Error {
   constructor(message, status = 400) {
@@ -58,6 +59,8 @@ const serializeSale = (sale) => ({
   total_amount: Number(sale.total_amount),
   amount_paid: Number(sale.amount_paid),
   change_amount: Number(sale.change_amount),
+  payment_method: sale.payment_method || "cash",
+  status: sale.status || "completed",
   cashier: sale.cashier
     ? { user_id: sale.cashier.user_id, username: sale.cashier.username, name: sale.cashier.name }
     : null,
@@ -151,6 +154,9 @@ export const completeSale = async (req, res) => {
       if (!product || !product.is_active) {
         throw new SaleError("A selected product is no longer available", 409);
       }
+      if (product.unit === "pcs" && !Number.isInteger(quantity)) {
+        throw new SaleError(`${product.product_name} must be sold in whole-number quantities`);
+      }
       const stock = Number(product.stock_quantity);
       if (stock + 0.000001 < quantity) {
         throw new SaleError(`Insufficient stock for ${product.product_name}`, 409);
@@ -167,6 +173,11 @@ export const completeSale = async (req, res) => {
       throw new SaleError(`Payment is insufficient. Total due: ₱${toMoney(totalCents)}`);
     }
 
+    const paymentMethod = String(req.body.payment_method || "cash");
+    if (!["cash", "card", "e_wallet"].includes(paymentMethod)) {
+      throw new SaleError("Select a valid payment method");
+    }
+
     const sale = await Sale.create({
       user_id: req.user.user_id,
       customer_id: customerId,
@@ -174,6 +185,8 @@ export const completeSale = async (req, res) => {
       total_amount: toMoney(totalCents),
       amount_paid: toMoney(paidCents),
       change_amount: toMoney(paidCents - totalCents),
+      payment_method: paymentMethod,
+      status: "completed",
     }, { transaction });
 
     for (const row of rows) {
@@ -205,6 +218,14 @@ export const completeSale = async (req, res) => {
       }, { transaction });
     }
 
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "sale.completed",
+      description: `Completed sale ${transactionNumber(sale.sale_id)} for ₱${toMoney(totalCents)}`,
+      entityType: "sale",
+      entityId: sale.sale_id,
+    }, { transaction });
+
     const completed = await Sale.findByPk(sale.sale_id, {
       transaction,
       include: saleInclude,
@@ -235,13 +256,36 @@ export const getSales = async (req, res) => {
     const where = readSaleDateRange(req.query);
     if (req.user.role === "Cashier") where.user_id = req.user.user_id;
     if (req.user.role === "Customer") where.customer_id = req.user.user_id;
+    const search = String(req.query.search || "").trim();
+    const paymentMethod = String(req.query.payment_method || "").trim();
+    const status = String(req.query.status || "").trim();
+    if (paymentMethod && ["cash", "card", "e_wallet"].includes(paymentMethod)) {
+      where.payment_method = paymentMethod;
+    }
+    if (status && ["completed", "cancelled"].includes(status)) where.status = status;
+    if (search) {
+      const searchFilters = [
+        { "$cashier.username$": { [Op.like]: `%${search}%` } },
+        { "$cashier.name$": { [Op.like]: `%${search}%` } },
+        { "$customer.username$": { [Op.like]: `%${search}%` } },
+        { "$customer.name$": { [Op.like]: `%${search}%` } },
+        { "$saleDetails.product.product_name$": { [Op.like]: `%${search}%` } },
+      ];
+      const idSearch = search.match(/(?:QP-\d{4}-)?(\d+)$/i);
+      if (idSearch) searchFilters.push({ sale_id: Number(idSearch[1]) });
+      where[Op.and] = [...(where[Op.and] || []), { [Op.or]: searchFilters }];
+    }
 
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 100);
     const offset = Math.max(Number.parseInt(req.query.offset, 10) || 0, 0);
+    const sortField = ["sale_date", "sale_id", "total_amount", "status"].includes(String(req.query.sort))
+      ? String(req.query.sort)
+      : "sale_date";
+    const sortDirection = String(req.query.direction || "").toUpperCase() === "ASC" ? "ASC" : "DESC";
     const { count, rows } = await Sale.findAndCountAll({
       where,
       include: saleInclude,
-      order: [["sale_date", "DESC"], ["sale_id", "DESC"]],
+      order: [[sortField, sortDirection], ["sale_id", "DESC"]],
       limit,
       offset,
       distinct: true,
@@ -254,6 +298,68 @@ export const getSales = async (req, res) => {
     if (error instanceof SaleError) return res.status(error.status).json({ message: error.message });
     console.error("Unable to load sales:", error);
     return res.status(500).json({ message: "Unable to load sales history" });
+  }
+};
+
+export const cancelSale = async (req, res) => {
+  const saleId = Number(req.params.saleId);
+  if (!Number.isInteger(saleId) || saleId <= 0) {
+    return res.status(400).json({ message: "Invalid sale ID" });
+  }
+
+  let transaction;
+  try {
+    transaction = await sequelize.transaction();
+    const sale = await Sale.findByPk(saleId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!sale) throw new SaleError("Sale not found", 404);
+    if (sale.status === "cancelled") throw new SaleError("This sale is already cancelled", 409);
+
+    const details = await SaleDetail.findAll({
+      where: { sale_id: sale.sale_id },
+      transaction,
+      order: [["detail_id", "ASC"]],
+    });
+    for (const detail of details) {
+      const product = await Product.findByPk(detail.product_id, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!product) continue;
+      const nextStock = Number((Number(product.stock_quantity) + Number(detail.quantity)).toFixed(2));
+      await product.update({ stock_quantity: nextStock.toFixed(2) }, { transaction });
+      await StockMovement.create({
+        product_id: product.product_id,
+        user_id: req.user.user_id,
+        type: "stock_in",
+        quantity: Number(detail.quantity).toFixed(2),
+        balance_after: nextStock.toFixed(2),
+        note: `Cancelled sale ${transactionNumber(sale.sale_id)}`,
+      }, { transaction });
+    }
+    await sale.update({ status: "cancelled" }, { transaction });
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "sale.cancelled",
+      description: `Cancelled sale ${transactionNumber(sale.sale_id)} and restored its stock`,
+      entityType: "sale",
+      entityId: sale.sale_id,
+    }, { transaction });
+    await transaction.commit();
+    return res.json({ message: "Sale cancelled and stock restored" });
+  } catch (error) {
+    if (transaction && !transaction.finished) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Unable to roll back sale cancellation:", rollbackError);
+      }
+    }
+    if (error instanceof SaleError) return res.status(error.status).json({ message: error.message });
+    console.error("Unable to cancel sale:", error);
+    return res.status(500).json({ message: "Unable to cancel sale" });
   }
 };
 
@@ -290,8 +396,8 @@ export const getAdminReport = async (req, res) => {
       dateFilter.push("s.sale_date <= :toDate");
       replacements.toDate = dateWhere.sale_date[Op.lte];
     }
-    const whereSql = dateFilter.length ? `WHERE ${dateFilter.join(" AND ")}` : "";
-    const [summary, cashiers, bestSellers, dailySales] = await Promise.all([
+    const whereSql = `WHERE s.status = 'completed'${dateFilter.length ? ` AND ${dateFilter.join(" AND ")}` : ""}`;
+    const [summary, cashiers, bestSellers, dailySales, weeklySales, monthlySales] = await Promise.all([
       sequelize.query(
         `SELECT COUNT(*) AS transaction_count,
                 COALESCE(SUM(s.total_amount), 0) AS total_sales,
@@ -328,6 +434,25 @@ export const getAdminReport = async (req, res) => {
          ORDER BY sale_day DESC`,
         { replacements, type: QueryTypes.SELECT }
       ),
+      sequelize.query(
+        `SELECT YEARWEEK(s.sale_date, 3) AS sales_week,
+                DATE_FORMAT(MIN(s.sale_date), '%x-W%v') AS week_label,
+                COUNT(*) AS transaction_count,
+                COALESCE(SUM(s.total_amount), 0) AS total_sales
+         FROM sales s ${whereSql}
+         GROUP BY YEARWEEK(s.sale_date, 3)
+         ORDER BY sales_week DESC`,
+        { replacements, type: QueryTypes.SELECT }
+      ),
+      sequelize.query(
+        `SELECT DATE_FORMAT(s.sale_date, '%Y-%m') AS sales_month,
+                COUNT(*) AS transaction_count,
+                COALESCE(SUM(s.total_amount), 0) AS total_sales
+         FROM sales s ${whereSql}
+         GROUP BY DATE_FORMAT(s.sale_date, '%Y-%m')
+         ORDER BY sales_month DESC`,
+        { replacements, type: QueryTypes.SELECT }
+      ),
     ]);
 
     return res.json({
@@ -351,6 +476,16 @@ export const getAdminReport = async (req, res) => {
       })),
       daily_sales: dailySales.map((row) => ({
         sale_day: row.sale_day,
+        transaction_count: Number(row.transaction_count),
+        total_sales: Number(row.total_sales),
+      })),
+      weekly_sales: weeklySales.map((row) => ({
+        period: row.week_label,
+        transaction_count: Number(row.transaction_count),
+        total_sales: Number(row.total_sales),
+      })),
+      monthly_sales: monthlySales.map((row) => ({
+        period: row.sales_month,
         transaction_count: Number(row.transaction_count),
         total_sales: Number(row.total_sales),
       })),

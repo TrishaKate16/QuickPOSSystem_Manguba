@@ -47,7 +47,11 @@ let historyOffset = 0;
 let activeAdminReportView = "sales";
 let editingCustomerCartProductId = null;
 let activePurchaseRequestId = null;
-const historyPageSize = 50;
+let historyPageSize = 25;
+let auditOffset = 0;
+let auditPageSize = 25;
+let activeCartProductId = null;
+let receiptHideTimer;
 
 const peso = (value) => new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -75,11 +79,13 @@ function showAdminWorkspace(view) {
   posWorkspace.hidden = view !== "pos";
   document.getElementById("adminReportWorkspace").hidden = !isReport;
   document.getElementById("adminHistoryWorkspace").hidden = view !== "sales-transactions";
+  document.getElementById("adminAuditWorkspace").hidden = view !== "audit-trail";
   document.getElementById("workspaceBreadcrumb").textContent = ({
     pos: "POS",
     "sales-reports": "Sales Reports",
     "cashier-report": "Cashier Report",
     "sales-transactions": "Sales Transactions",
+    "audit-trail": "Audit Trail",
   })[view] || "POS";
 
   document.querySelectorAll(".inventory-nav [data-workspace]").forEach((item) => {
@@ -131,8 +137,12 @@ async function loadProducts() {
         ? `<div class="product-card-actions">${quantityControls}${addButton}</div>`
         : "";
       const detailsButton = `<button type="button" class="product-details-button" data-product-details="${product.product_id}">Details</button>`;
-      return `<article class="product-card ${cart.has(product.product_id) ? "in-cart" : ""}" data-product-id="${product.product_id}">
-        <div><div class="product-icon">${escapeHtml(initial)}</div><h2>${escapeHtml(product.product_name)}</h2><p>${escapeHtml(product.category_name)}</p></div>
+      const productImage = product.image_url
+        ? `<img class="product-card-image" src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.product_name)}" loading="lazy">`
+        : `<div class="product-icon">${escapeHtml(initial)}</div>`;
+      return `<article class="product-card ${cart.has(product.product_id) ? "in-cart" : ""}" data-product-id="${product.product_id}" tabindex="0">
+        <div class="product-card-image-wrap">${productImage}</div>
+        <div class="product-card-heading"><h2>${escapeHtml(product.product_name)}</h2><p>${escapeHtml(product.category_name)}</p></div>
         <div class="product-card-footer"><strong>${peso(product.price)} / ${escapeHtml(product.unit)}</strong><span>${product.stock_quantity} ${escapeHtml(product.unit)} in stock</span></div>
         ${product.barcode ? `<span class="product-barcode">Barcode: ${escapeHtml(product.barcode)}</span>` : ""}
         ${product.is_active ? "" : '<span class="inactive-label">Inactive</span>'}
@@ -140,6 +150,15 @@ async function loadProducts() {
         <div class="product-details-action">${detailsButton}</div>
       </article>`;
     }).join("");
+    productGrid.querySelectorAll(".product-card-image").forEach((image) => {
+      image.addEventListener("error", () => {
+        const product = products.find((item) => item.product_id === Number(image.closest(".product-card")?.dataset.productId));
+        const placeholder = document.createElement("div");
+        placeholder.className = "product-icon";
+        placeholder.textContent = product?.product_name.trim().charAt(0).toUpperCase() || "P";
+        image.replaceWith(placeholder);
+      }, { once: true });
+    });
     return products;
   } catch (error) {
     productGrid.innerHTML = `<div class="empty-products">${escapeHtml(error.message)}</div>`;
@@ -179,16 +198,17 @@ function renderCart() {
           </div>
           ${editingCustomerCartProductId === item.product_id
             ? `<label class="customer-cart-quantity">Quantity
-                <input type="number" min="0.01" step="0.01" max="${item.stock_quantity}" value="${item.quantity}" data-edit-quantity="${item.product_id}" aria-label="Edit quantity of ${escapeHtml(item.product_name)}">
+              <input type="number" min="${item.unit === "pcs" ? 1 : 0.01}" step="${item.unit === "pcs" ? 1 : 0.01}" max="${item.stock_quantity}" value="${item.quantity}" data-edit-quantity="${item.product_id}" aria-label="Edit quantity of ${escapeHtml(item.product_name)}">
               </label>`
             : ""}
         </div>`
       : `<div class="cart-item">
           <div class="cart-item-info"><strong>${escapeHtml(item.product_name)}</strong><span>${peso(item.price)} each</span></div>
-          <div class="cart-item-side"><strong>${peso(item.price * item.quantity)}</strong><div class="quantity-controls">
+          <div class="cart-item-side"><strong data-line-total="${item.product_id}">${peso(item.price * item.quantity)}</strong><div class="quantity-controls">
             <button type="button" data-action="decrease" data-id="${item.product_id}" aria-label="Decrease quantity">−</button>
-            <input type="number" min="0.01" step="0.01" max="${item.stock_quantity}" value="${item.quantity}" data-quantity="${item.product_id}" aria-label="Quantity of ${escapeHtml(item.product_name)}">
+            <input type="number" min="0.01" step="${item.unit === "pcs" ? 1 : 0.01}" max="${item.stock_quantity}" value="${item.quantity}" data-quantity="${item.product_id}" aria-label="Quantity of ${escapeHtml(item.product_name)}">
             <button type="button" data-action="increase" data-id="${item.product_id}" aria-label="Increase quantity">+</button>
+            <button type="button" class="cart-item-remove" data-action="remove" data-id="${item.product_id}" aria-label="Remove ${escapeHtml(item.product_name)} from cart">×</button>
           </div></div>
         </div>`
     ).join("");
@@ -218,7 +238,8 @@ function addProductToCart(product, selectedQuantity) {
     ? (existing ? (product.unit === "pcs" ? 1 : 0.01) : Math.min(1, product.stock_quantity))
     : Number(selectedQuantity);
   if (!Number.isFinite(quantityToAdd) || quantityToAdd <= 0 ||
-      Number(quantityToAdd.toFixed(2)) !== quantityToAdd) {
+      Number(quantityToAdd.toFixed(2)) !== quantityToAdd ||
+      (product.unit === "pcs" && !Number.isInteger(quantityToAdd))) {
     alert("Enter a quantity greater than zero with up to 2 decimal places");
     return false;
   }
@@ -244,7 +265,14 @@ function addProductToCart(product, selectedQuantity) {
   return true;
 }
 
+productGrid?.addEventListener("focusin", (event) => {
+  const card = event.target.closest(".product-card");
+  if (card) activeCartProductId = Number(card.dataset.productId);
+});
+
 productGrid?.addEventListener("click", (event) => {
+  const card = event.target.closest(".product-card");
+  if (card) activeCartProductId = Number(card.dataset.productId);
   const addButton = event.target.closest("[data-add-product]");
   const quantityButton = event.target.closest("[data-product-quantity-action]");
   const detailsButton = event.target.closest("[data-product-details]");
@@ -283,7 +311,22 @@ productGrid?.addEventListener("click", (event) => {
     }
   } else if (detailsButton) {
     showProductDetails(Number(detailsButton.dataset.productDetails));
+  } else if (isCashier && card && !event.target.closest("button, input")) {
+    const productId = Number(card.dataset.productId);
+    const product = products.find((item) => item.product_id === productId);
+    const quantityInput = productGrid.querySelector(`[data-product-quantity="${productId}"]`);
+    addProductToCart(product, quantityInput ? Number(quantityInput.value) : undefined);
   }
+});
+
+productGrid?.addEventListener("keydown", (event) => {
+  const card = event.target.closest(".product-card");
+  if (!isCashier || !card || event.target !== card || !["Enter", " "].includes(event.key)) return;
+  event.preventDefault();
+  const productId = Number(card.dataset.productId);
+  const product = products.find((item) => item.product_id === productId);
+  const quantityInput = productGrid.querySelector(`[data-product-quantity="${productId}"]`);
+  addProductToCart(product, quantityInput ? Number(quantityInput.value) : undefined);
 });
 
 function updateProductQuantityControls(productId) {
@@ -316,6 +359,7 @@ cartItems?.addEventListener("click", (event) => {
   const productId = Number(button.dataset.id);
   const item = cart.get(productId);
   if (!item) return;
+  activeCartProductId = productId;
   if (isCustomer) {
     if (button.dataset.action === "edit") {
       editingCustomerCartProductId = productId;
@@ -332,7 +376,8 @@ cartItems?.addEventListener("click", (event) => {
       const input = cartItems.querySelector(`[data-edit-quantity="${productId}"]`);
       const quantity = Number(input?.value);
       if (!Number.isFinite(quantity) || quantity <= 0 ||
-          Number(quantity.toFixed(2)) !== quantity) {
+          Number(quantity.toFixed(2)) !== quantity ||
+          (item.unit === "pcs" && !Number.isInteger(quantity))) {
         alert("Enter a quantity greater than zero with up to 2 decimal places");
         input?.focus();
         return;
@@ -348,7 +393,9 @@ cartItems?.addEventListener("click", (event) => {
     }
     return;
   }
-  if (button.dataset.action === "increase") {
+  if (button.dataset.action === "remove") {
+    cart.delete(productId);
+  } else if (button.dataset.action === "increase") {
     const increment = item.unit === "pcs" ? 1 : 0.01;
     if (item.quantity + increment <= item.stock_quantity) {
       item.quantity = Number((item.quantity + increment).toFixed(2));
@@ -362,19 +409,40 @@ cartItems?.addEventListener("click", (event) => {
   renderCart();
 });
 
+cartItems?.addEventListener("input", (event) => {
+  const input = event.target.closest("[data-quantity]");
+  if (!input) return;
+  const item = cart.get(Number(input.dataset.quantity));
+  if (!item) return;
+  const quantity = Number(input.value);
+  activeCartProductId = item.product_id;
+  if (!Number.isFinite(quantity) || quantity <= 0 ||
+      Number(quantity.toFixed(2)) !== quantity || quantity > item.stock_quantity ||
+      (item.unit === "pcs" && !Number.isInteger(quantity))) return;
+  item.quantity = quantity;
+  const lineTotal = cartItems.querySelector(`[data-line-total="${item.product_id}"]`);
+  if (lineTotal) lineTotal.textContent = peso(item.price * item.quantity);
+  const total = getSubtotal();
+  if (subtotalAmount) subtotalAmount.textContent = peso(total);
+  if (totalAmount) totalAmount.textContent = peso(total);
+  if (checkoutButton) checkoutButton.disabled = total <= 0;
+  updateChange();
+});
+
 cartItems?.addEventListener("change", (event) => {
   const input = event.target.closest("[data-quantity]");
   if (!input) return;
   const item = cart.get(Number(input.dataset.quantity));
   if (!item) return;
   const quantity = Number(input.value);
-  if (!Number.isFinite(quantity) || quantity <= 0 || Number(quantity.toFixed(2)) !== quantity) {
-    alert("Enter a quantity greater than zero with up to 2 decimal places");
-  } else if (quantity > item.stock_quantity) {
-    alert(`Only ${item.stock_quantity} available in stock`);
-  } else {
-    item.quantity = quantity;
+  if (!Number.isFinite(quantity) || quantity <= 0 ||
+      Number(quantity.toFixed(2)) !== quantity || quantity > item.stock_quantity ||
+      (item.unit === "pcs" && !Number.isInteger(quantity))) {
+    alert(`Enter a valid quantity up to ${item.stock_quantity}`);
+    renderCart();
+    return;
   }
+  item.quantity = quantity;
   renderCart();
 });
 
@@ -463,13 +531,70 @@ productSearch?.addEventListener("keydown", async (event) => {
   const term = productSearch.value.trim();
   if (!term) return;
   const matches = await loadProducts();
-  const exactMatch = matches.find((item) =>
-    item.barcode === term || item.sku === term
+  const normalizedTerm = term.toLocaleLowerCase();
+  const exactMatches = matches.filter((item) =>
+    item.barcode === term ||
+    item.sku === term ||
+    item.product_name.trim().toLocaleLowerCase() === normalizedTerm
   );
-  if (exactMatch) {
-    addProductToCart(exactMatch);
+  const selectedProduct = exactMatches.length === 1
+    ? exactMatches[0]
+    : exactMatches.length === 0 && matches.length === 1
+      ? matches[0]
+      : null;
+  if (selectedProduct && addProductToCart(selectedProduct)) {
+    activeCartProductId = selectedProduct.product_id;
     productSearch.value = "";
     await loadProducts();
+  } else if (matches.length > 1) {
+    productGrid.querySelector(".product-card")?.focus();
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!canManageCart) return;
+  const target = event.target;
+  const isTyping = target instanceof HTMLElement && (
+    target.isContentEditable ||
+    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+  );
+  if (isTyping && !["F2", "F6", "F7", "F8"].includes(event.key)) return;
+
+  if (event.key === "F2") {
+    event.preventDefault();
+    productSearch?.focus();
+    productSearch?.select();
+  } else if (event.key === "F3") {
+    event.preventDefault();
+    const product = products.find((item) => item.product_id === activeCartProductId) || products[0];
+    if (product && addProductToCart(product)) activeCartProductId = product.product_id;
+  } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    const item = cart.get(activeCartProductId);
+    if (!item) return;
+    event.preventDefault();
+    const step = item.unit === "pcs" ? 1 : 0.01;
+    const next = event.key === "ArrowUp" ? item.quantity + step : item.quantity - step;
+    if (next <= 0) cart.delete(item.product_id);
+    else if (next <= item.stock_quantity) item.quantity = Number(next.toFixed(2));
+    renderCart();
+  } else if (event.key === "Delete" && activeCartProductId && cart.has(activeCartProductId)) {
+    event.preventDefault();
+    cart.delete(activeCartProductId);
+    activeCartProductId = null;
+    renderCart();
+  } else if (event.ctrlKey && event.key === "Backspace") {
+    event.preventDefault();
+    if (cart.size && window.confirm("Clear all items from the cart?")) clearSale();
+  } else if (event.key === "F6" || (event.ctrlKey && event.key === "Enter")) {
+    event.preventDefault();
+    paymentAmount?.focus();
+    paymentAmount?.select();
+  } else if (event.key === "F7") {
+    event.preventDefault();
+    checkoutButton?.click();
+  } else if (event.key === "F8" && receiptOverlay && !receiptOverlay.hidden) {
+    event.preventDefault();
+    window.print();
   }
 });
 
@@ -481,6 +606,7 @@ function renderReceipt(sale) {
       <div><span>Date</span><strong>${new Date(sale.sale_date).toLocaleString()}</strong></div>
       <div><span>Cashier</span><strong>${escapeHtml(sale.cashier?.name || sale.cashier?.username || "")}</strong></div>
       <div><span>Customer</span><strong>${escapeHtml(sale.customer?.name || sale.customer?.username || "Walk-in")}</strong></div>
+      <div><span>Payment</span><strong>${escapeHtml(sale.payment_method || "cash")}</strong></div>
     </div>
     ${items.map((item) => `<div class="receipt-line"><div><strong>${escapeHtml(item.product_name)}</strong><span>${item.quantity} ${escapeHtml(item.unit || "pcs")} × ${peso(item.unit_price)}</span></div><strong>${peso(item.subtotal)}</strong></div>`).join("")}
     <div class="receipt-totals">
@@ -505,6 +631,7 @@ checkoutButton?.addEventListener("click", async () => {
       body: JSON.stringify({
         items: [...cart.values()].map((item) => ({ product_id: item.product_id, quantity: item.quantity })),
         amount_paid: paid,
+        payment_method: document.getElementById("paymentMethod")?.value || "cash",
         customer_id: document.getElementById("customerSelect")?.value || null,
         purchase_request_id: activePurchaseRequestId,
       }),
@@ -513,10 +640,16 @@ checkoutButton?.addEventListener("click", async () => {
     cart.clear();
     activePurchaseRequestId = null;
     paymentAmount.value = "";
+    const customerSelect = document.getElementById("customerSelect");
+    if (customerSelect) customerSelect.value = "";
+    const paymentMethod = document.getElementById("paymentMethod");
+    if (paymentMethod) paymentMethod.value = "cash";
     renderCart();
     await loadProducts();
     await loadCashierPurchaseRequests();
     receiptOverlay.hidden = false;
+    window.clearTimeout(receiptHideTimer);
+    receiptHideTimer = window.setTimeout(hideReceipt, 60000);
   } catch (error) {
     alert(error.message);
   } finally {
@@ -526,9 +659,12 @@ checkoutButton?.addEventListener("click", async () => {
 });
 
 document.getElementById("printReceipt")?.addEventListener("click", () => window.print());
-document.getElementById("closeReceipt")?.addEventListener("click", () => {
+function hideReceipt() {
+  window.clearTimeout(receiptHideTimer);
   receiptOverlay.hidden = true;
-});
+  productSearch?.focus();
+}
+document.getElementById("closeReceipt")?.addEventListener("click", hideReceipt);
 
 if (isCashier) {
   const customerSelect = document.getElementById("customerSelect");
@@ -904,6 +1040,8 @@ if (isAdmin) {
     openAdminReport("sales", false);
   } else if (window.location.hash === "#cashier-report") {
     openAdminReport("cashier", false);
+  } else if (window.location.hash === "#audit-trail") {
+    showAdminWorkspace("audit-trail");
   } else if (window.location.hash !== "#sales-transactions") {
     showAdminWorkspace("pos");
   }
@@ -919,6 +1057,16 @@ function historyQuery() {
   const to = document.getElementById("historyTo")?.value;
   if (from) params.set("from", from);
   if (to) params.set("to", to);
+  const search = document.getElementById("historySearch")?.value.trim();
+  const paymentMethod = document.getElementById("historyPaymentMethod")?.value;
+  const status = document.getElementById("historyStatus")?.value;
+  const sort = document.getElementById("historySort")?.value || "sale_date:DESC";
+  if (search) params.set("search", search);
+  if (paymentMethod) params.set("payment_method", paymentMethod);
+  if (status) params.set("status", status);
+  const [sortField, sortDirection] = sort.split(":");
+  params.set("sort", sortField);
+  params.set("direction", sortDirection);
   params.set("limit", String(historyPageSize));
   params.set("offset", String(historyOffset));
   return params.toString();
@@ -926,24 +1074,36 @@ function historyQuery() {
 
 async function loadHistory() {
   const historyRows = document.getElementById("historyRows");
-  historyRows.innerHTML = '<tr><td colspan="6">Loading transactions...</td></tr>';
+  const columnCount = isAdmin ? 9 : 6;
+  historyRows.innerHTML = `<tr><td colspan="${columnCount}">Loading transactions...</td></tr>`;
   try {
     const { sales, pagination } = await apiRequest(`/api/pos/sales?${historyQuery()}`);
+    const pageCount = Math.max(1, Math.ceil(pagination.count / pagination.limit));
+    const currentPage = Math.floor(historyOffset / pagination.limit) + 1;
     document.getElementById("historyPageInfo").textContent =
-      `Showing ${pagination.count ? historyOffset + 1 : 0}–${Math.min(historyOffset + pagination.limit, pagination.count)} of ${pagination.count}`;
+      `Page ${currentPage} of ${pageCount} · ${pagination.count} transactions`;
     document.getElementById("historyPrevious").disabled = historyOffset === 0;
     document.getElementById("historyNext").disabled = historyOffset + pagination.limit >= pagination.count;
+    const pageNumber = document.getElementById("historyPageNumber");
+    if (pageNumber) {
+      pageNumber.max = String(pageCount);
+      pageNumber.value = String(currentPage);
+    }
     historyRows.innerHTML = sales.length ? sales.map((sale) =>
       `<tr>
         <td>${escapeHtml(sale.transaction_number)}</td>
         <td>${new Date(sale.sale_date).toLocaleString()}</td>
         <td>${escapeHtml(sale.cashier?.name || sale.cashier?.username || "")}</td>
         <td>${escapeHtml(sale.customer?.name || sale.customer?.username || "Walk-in")}</td>
+        ${isAdmin ? `<td>${sale.items.map((item) => `${escapeHtml(item.product_name)} × ${item.quantity}`).join("<br>")}</td>
+          <td>${escapeHtml(sale.payment_method || "cash")}</td>` : ""}
         <td>${peso(sale.total_amount)}</td>
-        <td><button type="button" data-view-receipt="${sale.sale_id}">Receipt</button></td>
-      </tr>`).join("") : '<tr><td colspan="6">No transactions found</td></tr>';
+        ${isAdmin ? `<td>${escapeHtml(sale.status || "completed")}</td>` : ""}
+        <td><button type="button" data-view-receipt="${sale.sale_id}">Details</button>
+          ${isAdmin && sale.status !== "cancelled" ? `<button type="button" data-cancel-sale="${sale.sale_id}">Cancel</button>` : ""}</td>
+      </tr>`).join("") : `<tr><td colspan="${columnCount}">No transactions match these filters.</td></tr>`;
   } catch (error) {
-    historyRows.innerHTML = `<tr><td colspan="6">${escapeHtml(error.message)}</td></tr>`;
+    historyRows.innerHTML = `<tr><td colspan="${columnCount}">${escapeHtml(error.message)}</td></tr>`;
   }
 }
 
@@ -960,24 +1120,58 @@ const openHistory = () => {
   loadHistory();
 };
 document.getElementById("openHistory")?.addEventListener("click", openHistory);
-if (isAdmin && window.location.hash === "#sales-transactions") openHistory();
+if (isAdmin && window.location.hash === "#sales-transactions") {
+  showAdminWorkspace("sales-transactions");
+  openHistory();
+}
 document.getElementById("closeHistory")?.addEventListener("click", () => {
   historyOverlay.hidden = true;
 });
 document.getElementById("filterHistory")?.addEventListener("click", () => {
   historyOffset = 0;
+  historyPageSize = Number(document.getElementById("historyPageSize")?.value) || historyPageSize;
+  loadHistory();
+});
+document.getElementById("clearHistoryFilters")?.addEventListener("click", () => {
+  ["historySearch", "historyFrom", "historyTo", "historyPaymentMethod", "historyStatus"].forEach((id) => {
+    const field = document.getElementById(id);
+    if (field) field.value = "";
+  });
+  document.getElementById("historySort").value = "sale_date:DESC";
+  historyOffset = 0;
+  historyPageSize = Number(document.getElementById("historyPageSize").value) || 25;
+  loadHistory();
+});
+document.getElementById("historyGoPage")?.addEventListener("click", () => {
+  historyPageSize = Number(document.getElementById("historyPageSize")?.value) || historyPageSize;
+  const page = Math.max(1, Number(document.getElementById("historyPageNumber").value) || 1);
+  historyOffset = (page - 1) * historyPageSize;
   loadHistory();
 });
 document.getElementById("historyPrevious")?.addEventListener("click", () => {
+  historyPageSize = Number(document.getElementById("historyPageSize")?.value) || historyPageSize;
   historyOffset = Math.max(0, historyOffset - historyPageSize);
   loadHistory();
 });
 document.getElementById("historyNext")?.addEventListener("click", () => {
+  historyPageSize = Number(document.getElementById("historyPageSize")?.value) || historyPageSize;
   historyOffset += historyPageSize;
   loadHistory();
 });
 document.getElementById("historyRows")?.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-view-receipt]");
+  const cancelButton = event.target.closest("[data-cancel-sale]");
+  if (cancelButton) {
+    if (!window.confirm("Cancel this sale and restore its items to stock?")) return;
+    try {
+      const result = await apiRequest(`/api/admin/sales/${cancelButton.dataset.cancelSale}/cancel`, { method: "POST" });
+      await loadHistory();
+      alert(result.message);
+    } catch (error) {
+      alert(error.message);
+    }
+    return;
+  }
   if (!button) return;
   try {
     const { sale } = await apiRequest(`/api/pos/sales/${button.dataset.viewReceipt}/receipt`);
@@ -988,6 +1182,8 @@ document.getElementById("historyRows")?.addEventListener("click", async (event) 
   }
 });
 
+let latestAdminReport;
+
 async function loadAdminReport() {
   const params = new URLSearchParams();
   const from = document.getElementById("reportFrom")?.value;
@@ -996,27 +1192,157 @@ async function loadAdminReport() {
   if (to) params.set("to", to);
   const query = params.toString();
   const report = await apiRequest(`/api/admin/reports${query ? `?${query}` : ""}`);
+  latestAdminReport = report;
   document.getElementById("summarySales").textContent = peso(report.summary.total_sales);
   document.getElementById("summaryTransactions").textContent = report.summary.transaction_count;
   document.getElementById("summaryAverage").textContent = peso(report.summary.average_sale);
   document.getElementById("summaryCashiers").textContent = report.cashiers.length;
   const content = document.getElementById("reportContent");
-  content.innerHTML = `<section class="report-section" id="cashierReportSection"><h3>Cashier performance</h3>
+  const selectedPeriod = document.getElementById("reportPeriod").value;
+  const periods = {
+    daily: { label: "Daily sales", rows: report.daily_sales.map((row) => ({ period: row.sale_day, ...row })) },
+    weekly: { label: "Weekly sales", rows: report.weekly_sales || [] },
+    monthly: { label: "Monthly sales", rows: report.monthly_sales || [] },
+  };
+  const periodData = periods[selectedPeriod] || periods.daily;
+  const maxSales = Math.max(1, ...periodData.rows.map((row) => Number(row.total_sales)));
+  content.innerHTML = `<div class="report-summary report-content-summary">
+      <article><span>Total sales</span><strong>${peso(report.summary.total_sales)}</strong></article>
+      <article><span>Transactions</span><strong>${report.summary.transaction_count}</strong></article>
+      <article><span>Average sale</span><strong>${peso(report.summary.average_sale)}</strong></article>
+    </div>
+    <section class="report-section">
+      <h3>${periodData.label}</h3>
+      <div class="report-chart" role="img" aria-label="${periodData.label} chart">
+        ${periodData.rows.map((row) => `<div class="report-chart-column" title="${escapeHtml(row.period)}: ${peso(row.total_sales)}">
+          <span>${peso(row.total_sales)}</span><i style="height:${Math.max(3, (Number(row.total_sales) / maxSales) * 100)}%"></i><small>${escapeHtml(row.period)}</small>
+        </div>`).join("") || '<p class="report-empty">No sales recorded for this period.</p>'}
+      </div>
+      <div class="history-table-wrap"><table class="data-table"><thead><tr><th>Period</th><th>Transactions</th><th>Total sales</th></tr></thead><tbody>
+      ${periodData.rows.map((row) => `<tr><td>${escapeHtml(row.period)}</td><td>${row.transaction_count}</td><td>${peso(row.total_sales)}</td></tr>`).join("") || '<tr><td colspan="3">No sales recorded</td></tr>'}
+      </tbody></table></div>
+    </section>
+    ${activeAdminReportView === "cashier" ? `<section class="report-section"><h3>Cashier performance</h3>
       <div class="history-table-wrap"><table class="data-table"><thead><tr><th>Cashier</th><th>Transactions</th><th>Total sales</th></tr></thead><tbody>
       ${report.cashiers.map((cashier) => `<tr><td>${escapeHtml(cashier.name || cashier.username)}</td><td>${cashier.transaction_count}</td><td>${peso(cashier.total_sales)}</td></tr>`).join("") || '<tr><td colspan="3">No cashier transactions</td></tr>'}
-      </tbody></table></div></section>
-    <div id="salesReportSections">
-    <section class="report-section"><h3>Best-selling products</h3>
+      </tbody></table></div></section>` : `<section class="report-section"><h3>Best-selling products</h3>
       <div class="history-table-wrap"><table class="data-table"><thead><tr><th>Product</th><th>Quantity sold</th><th>Sales</th></tr></thead><tbody>
       ${report.best_sellers.map((product) => `<tr><td>${escapeHtml(product.product_name)}</td><td>${product.units_sold}</td><td>${peso(product.sales_total)}</td></tr>`).join("") || '<tr><td colspan="3">No sales recorded</td></tr>'}
-      </tbody></table></div></section>
-    <section class="report-section"><h3>Daily sales</h3>
-      <div class="history-table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Transactions</th><th>Total sales</th></tr></thead><tbody>
-      ${report.daily_sales.map((day) => `<tr><td>${escapeHtml(day.sale_day)}</td><td>${day.transaction_count}</td><td>${peso(day.total_sales)}</td></tr>`).join("") || '<tr><td colspan="3">No sales recorded</td></tr>'}
-      </tbody></table></div></section></div>`;
-  document.getElementById("cashierReportSection").hidden = activeAdminReportView !== "cashier";
-  document.getElementById("salesReportSections").hidden = activeAdminReportView !== "sales";
+      </tbody></table></div></section>`}`;
 }
+
+function auditQuery() {
+      const params = new URLSearchParams();
+      const search = document.getElementById("auditSearch").value.trim();
+      const action = document.getElementById("auditAction").value;
+      const from = document.getElementById("auditFrom").value;
+      const to = document.getElementById("auditTo").value;
+      const [sortField, sortDirection] = document.getElementById("auditSort").value.split(":");
+      if (search) params.set("search", search);
+      if (action) params.set("action", action);
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      params.set("sort", sortField);
+      params.set("direction", sortDirection);
+      params.set("limit", String(auditPageSize));
+      params.set("offset", String(auditOffset));
+      return params.toString();
+}
+
+async function loadAuditTrail() {
+      const rows = document.getElementById("auditRows");
+      if (!rows) return;
+      rows.innerHTML = '<tr><td colspan="5">Loading audit trail...</td></tr>';
+      try {
+        const data = await apiRequest(`/api/admin/audit?${auditQuery()}`);
+        const logs = data.audit_logs || [];
+        const pagination = data.pagination;
+        const pageCount = Math.max(1, Math.ceil(pagination.count / pagination.limit));
+        const currentPage = Math.floor(auditOffset / pagination.limit) + 1;
+        document.getElementById("auditPageInfo").textContent =
+          `Page ${currentPage} of ${pageCount} · ${pagination.count} activities`;
+        document.getElementById("auditPageNumber").max = String(pageCount);
+        document.getElementById("auditPageNumber").value = String(currentPage);
+        document.getElementById("auditPrevious").disabled = auditOffset === 0;
+        document.getElementById("auditNext").disabled = auditOffset + pagination.limit >= pagination.count;
+        rows.innerHTML = logs.length ? logs.map((log) => `
+          <tr>
+            <td>${new Date(log.created_at).toLocaleString()}</td>
+            <td>${escapeHtml(log.user?.name || log.user?.username || "Deleted user")}</td>
+            <td><span class="inventory-badge">${escapeHtml(log.action)}</span></td>
+            <td>${escapeHtml(log.description)}</td>
+            <td>${escapeHtml(log.entity_type || "—")}${log.entity_id ? ` #${escapeHtml(log.entity_id)}` : ""}</td>
+          </tr>`).join("") : '<tr><td colspan="5">No audit activities match these filters.</td></tr>';
+      } catch (error) {
+        rows.innerHTML = `<tr><td colspan="5">${escapeHtml(error.message)}</td></tr>`;
+      }
+}
+
+const auditActions = [
+      "auth.login", "auth.logout", "product.created", "product.updated",
+      "product.archived", "product.deleted", "inventory.stock_adjusted",
+      "category.created", "category.updated", "category.deleted",
+      "sale.completed", "sale.cancelled", "user.created", "user.updated",
+];
+const auditActionSelect = document.getElementById("auditAction");
+if (auditActionSelect) {
+      auditActionSelect.innerHTML += auditActions.map((action) =>
+        `<option value="${action}">${action.replaceAll(".", " ")}</option>`
+      ).join("");
+}
+document.getElementById("filterAudit")?.addEventListener("click", () => {
+      auditPageSize = Number(document.getElementById("auditPageSize").value) || 25;
+      auditOffset = 0;
+      loadAuditTrail();
+});
+document.getElementById("clearAuditFilters")?.addEventListener("click", () => {
+      ["auditSearch", "auditFrom", "auditTo"].forEach((id) => {
+        document.getElementById(id).value = "";
+      });
+      auditActionSelect.value = "";
+      document.getElementById("auditSort").value = "createdAt:DESC";
+      auditPageSize = Number(document.getElementById("auditPageSize").value) || 25;
+      auditOffset = 0;
+      loadAuditTrail();
+});
+document.getElementById("auditPrevious")?.addEventListener("click", () => {
+      auditPageSize = Number(document.getElementById("auditPageSize").value) || auditPageSize;
+      auditOffset = Math.max(0, auditOffset - auditPageSize);
+      loadAuditTrail();
+});
+document.getElementById("auditNext")?.addEventListener("click", () => {
+      auditPageSize = Number(document.getElementById("auditPageSize").value) || auditPageSize;
+      auditOffset += auditPageSize;
+      loadAuditTrail();
+});
+document.getElementById("auditGoPage")?.addEventListener("click", () => {
+      auditPageSize = Number(document.getElementById("auditPageSize").value) || auditPageSize;
+      const page = Math.max(1, Number(document.getElementById("auditPageNumber").value) || 1);
+      auditOffset = (page - 1) * auditPageSize;
+      loadAuditTrail();
+});
+
+document.getElementById("exportReport")?.addEventListener("click", () => {
+  if (!latestAdminReport) return;
+  const period = document.getElementById("reportPeriod").value;
+  const rows = period === "weekly" ? latestAdminReport.weekly_sales
+    : period === "monthly" ? latestAdminReport.monthly_sales
+      : latestAdminReport.daily_sales.map((row) => ({ period: row.sale_day, ...row }));
+  const csv = [
+    ["Period", "Transactions", "Total sales"].join(","),
+    ...(rows || []).map((row) =>
+      [row.period || row.sale_day, row.transaction_count, row.total_sales].map((cell) =>
+        `"${String(cell ?? "").replaceAll('"', '""')}"`
+      ).join(",")
+    ),
+  ].join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `quickpos-${period}-sales-report.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+});
 
 if (isStaff) {
   const activityList = document.getElementById("activityList");
@@ -1039,4 +1365,25 @@ if (isStaff) {
   });
 }
 
+window.addEventListener("hashchange", () => {
+  if (!isAdmin) return;
+  const views = {
+    "": "pos",
+    "#sales-reports": "sales-reports",
+    "#cashier-report": "cashier-report",
+    "#sales-transactions": "sales-transactions",
+    "#audit-trail": "audit-trail",
+  };
+  const view = views[window.location.hash];
+  if (!view) return;
+  showAdminWorkspace(view);
+  if (view === "sales-transactions") loadHistory();
+  if (view === "audit-trail") loadAuditTrail();
+  if (view === "sales-reports" || view === "cashier-report") {
+    activeAdminReportView = view === "cashier-report" ? "cashier" : "sales";
+    loadAdminReport().catch((error) => alert(error.message));
+  }
+});
+
+if (isAdmin && window.location.hash === "#audit-trail") loadAuditTrail();
 loadProducts();

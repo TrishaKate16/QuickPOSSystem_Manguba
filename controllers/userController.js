@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import { Op } from "sequelize";
-import { User } from "../models/index.js";
+import { User, sequelize } from "../models/index.js";
+import { recordAudit } from "../services/auditService.js";
 
 const roles = ["Administrator", "Cashier", "Staff", "Customer"];
 const statuses = ["active", "deactivated"];
@@ -70,7 +71,9 @@ export const createUser = async (req, res) => {
   if (!roles.includes(role)) return res.status(400).json({ message: "Select a valid role" });
   if (!statuses.includes(status)) return res.status(400).json({ message: "Select a valid account status" });
 
+  let transaction;
   try {
+    transaction = await sequelize.transaction();
     const user = await User.create({
       username,
       password: await bcrypt.hash(password, 10),
@@ -78,9 +81,24 @@ export const createUser = async (req, res) => {
       email,
       role,
       account_status: status,
-    });
+    }, { transaction });
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "user.created",
+      description: `Created ${role} account "${username}"`,
+      entityType: "user",
+      entityId: user.user_id,
+    }, { transaction });
+    await transaction.commit();
     return res.status(201).json({ message: "User created successfully", user: serializeUser(user) });
   } catch (error) {
+    if (transaction && !transaction.finished) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Unable to roll back user creation:", rollbackError);
+      }
+    }
     return reportUserError(res, error, "create user");
   }
 };
@@ -105,14 +123,20 @@ export const updateUser = async (req, res) => {
     return res.status(400).json({ message: "Password must be at least 8 characters" });
   }
 
+  let transaction;
   try {
-    const user = await User.findByPk(userId);
-    if (!user) return res.status(404).json({ message: "User not found" });
+    transaction = await sequelize.transaction();
+    const user = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!user) {
+      await transaction.rollback();
+      return res.status(404).json({ message: "User not found" });
+    }
 
     if (
       user.user_id === req.user.user_id &&
       (role !== "Administrator" || status !== "active")
     ) {
+      await transaction.rollback();
       return res.status(400).json({ message: "You cannot deactivate or change your own administrator role" });
     }
 
@@ -124,12 +148,16 @@ export const updateUser = async (req, res) => {
           account_status: "active",
           user_id: { [Op.ne]: user.user_id },
         },
+        transaction,
       });
       if (!otherActiveAdmins) {
+        await transaction.rollback();
         return res.status(400).json({ message: "The last active administrator cannot be deactivated or demoted" });
       }
     }
 
+    const previousRole = user.role;
+    const previousStatus = user.account_status;
     await user.update({
       username,
       name,
@@ -137,9 +165,24 @@ export const updateUser = async (req, res) => {
       role,
       account_status: status,
       ...(password ? { password: await bcrypt.hash(password, 10) } : {}),
-    });
+    }, { transaction });
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "user.updated",
+      description: `Updated account "${username}"${previousRole !== role ? `; role changed from ${previousRole} to ${role}` : ""}${previousStatus !== status ? `; status changed from ${previousStatus} to ${status}` : ""}`,
+      entityType: "user",
+      entityId: user.user_id,
+    }, { transaction });
+    await transaction.commit();
     return res.json({ message: "User updated successfully", user: serializeUser(user) });
   } catch (error) {
+    if (transaction && !transaction.finished) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Unable to roll back user update:", rollbackError);
+      }
+    }
     return reportUserError(res, error, "update user");
   }
 };

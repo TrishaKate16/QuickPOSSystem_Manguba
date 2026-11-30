@@ -5,6 +5,7 @@ import { Product } from "./productModel.js";
 import { Sale } from "./saleModel.js";
 import { SaleDetail } from "./saleDetailModel.js";
 import { StockMovement } from "./stockMovementModel.js";
+import { AuditLog } from "./auditLogModel.js";
 import {
   CustomerPurchaseRequest,
   CustomerPurchaseRequestItem,
@@ -110,6 +111,15 @@ StockMovement.belongsTo(User, {
   as: "user",
 });
 
+User.hasMany(AuditLog, {
+  foreignKey: "user_id",
+  as: "auditLogs",
+});
+AuditLog.belongsTo(User, {
+  foreignKey: "user_id",
+  as: "user",
+});
+
 export {
   sequelize,
   User,
@@ -118,6 +128,7 @@ export {
   Sale,
   SaleDetail,
   StockMovement,
+  AuditLog,
   CustomerPurchaseRequest,
   CustomerPurchaseRequestItem,
 };

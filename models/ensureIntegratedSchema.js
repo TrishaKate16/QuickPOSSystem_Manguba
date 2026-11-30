@@ -29,6 +29,16 @@ const saleColumns = {
     onUpdate: "CASCADE",
     onDelete: "SET NULL",
   },
+  payment_method: {
+    type: DataTypes.ENUM("cash", "card", "e_wallet"),
+    allowNull: false,
+    defaultValue: "cash",
+  },
+  status: {
+    type: DataTypes.ENUM("completed", "cancelled"),
+    allowNull: false,
+    defaultValue: "completed",
+  },
 };
 
 const ensureColumns = async (tableName, columns) => {

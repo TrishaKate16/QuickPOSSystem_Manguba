@@ -12,6 +12,7 @@
         <a href="/dashboard#sales-reports"><span aria-hidden="true">▥</span>Sales reports</a>
         <a href="/dashboard#sales-transactions"><span aria-hidden="true">▤</span>Sales transactions</a>
         <a href="/dashboard#cashier-report"><span aria-hidden="true">▧</span>Cashier report</a>
+        <a href="/dashboard#audit-trail"><span aria-hidden="true">▤</span>Audit trail</a>
         <a class="active" href="/users" aria-current="page"><span aria-hidden="true">♙</span>User management</a>
       </nav>
       <div class="inventory-sidebar-note">
@@ -80,6 +81,16 @@
               <p>Review and edit account roles and status.</p>
             </div>
           </div>
+          <div class="inventory-filters user-filters">
+            <label class="inventory-search"><span aria-hidden="true">⌕</span><input id="userSearch" type="search" placeholder="Search username, name, or email"></label>
+            <select id="userRoleFilter" aria-label="Filter by role">
+              <option value="">All roles</option><option>Administrator</option><option>Cashier</option><option>Staff</option><option>Customer</option>
+            </select>
+            <select id="userStatusFilter" aria-label="Filter by status"><option value="">All statuses</option><option value="active">Active</option><option value="deactivated">Deactivated</option></select>
+            <select id="userSort" aria-label="Sort user accounts"><option value="username:ASC">Username A–Z</option><option value="username:DESC">Username Z–A</option><option value="created_at:DESC">Newest accounts</option><option value="role:ASC">Role</option></select>
+            <select id="userPageSize" aria-label="Rows per page"><option>10</option><option selected>25</option><option>50</option><option>100</option></select>
+            <button type="button" id="clearUserFilters">Clear</button>
+          </div>
           <div class="inventory-table-wrap">
             <table class="inventory-table user-management-table">
               <thead>
@@ -91,6 +102,13 @@
             </table>
           </div>
           <p class="inventory-results" id="userResults" aria-live="polite"></p>
+          <div class="table-pagination">
+            <button type="button" id="userPrevious" disabled>Previous</button>
+            <span id="userPageInfo">Page 1 of 1</span>
+            <label>Page <input id="userPageNumber" type="number" min="1" value="1"></label>
+            <button type="button" id="userGoPage">Go</button>
+            <button type="button" id="userNext" disabled>Next</button>
+          </div>
         </section>
         <div class="inventory-toast" id="userToast" role="status" aria-live="polite" hidden></div>
       </section>

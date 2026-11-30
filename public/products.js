@@ -13,6 +13,8 @@ let products = [];
 let categories = [];
 let toastTimer;
 let imagePreviewUrl;
+let productPage = 1;
+let productPageSize = 25;
 
 const escapeHtml = (value) => {
   const element = document.createElement("div");
@@ -46,6 +48,7 @@ function filteredProducts() {
   const query = searchInput.value.trim().toLowerCase();
   const categoryId = categoryFilter.value;
   const status = statusFilter.value;
+  const [sortField, sortDirection] = document.getElementById("productSort").value.split(":");
   return products.filter((product) => {
     const matchesQuery = !query || [
       product.product_name,
@@ -57,11 +60,22 @@ function filteredProducts() {
     const matchesCategory = categoryId === "all" || String(product.category_id) === categoryId;
     const matchesStatus = status === "all" || String(Boolean(product.is_active)) === String(status === "active");
     return matchesQuery && matchesCategory && matchesStatus;
+  }).sort((left, right) => {
+    const a = left[sortField];
+    const b = right[sortField];
+    const comparison = typeof a === "number" || typeof b === "number"
+      ? Number(a || 0) - Number(b || 0)
+      : String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
+    return sortDirection === "DESC" ? -comparison : comparison;
   });
 }
 
 function renderProducts() {
   const visibleProducts = filteredProducts();
+  const pageCount = Math.max(1, Math.ceil(visibleProducts.length / productPageSize));
+  productPage = Math.min(productPage, pageCount);
+  const start = (productPage - 1) * productPageSize;
+  const pageProducts = visibleProducts.slice(start, start + productPageSize);
   document.getElementById("totalProducts").textContent = String(products.length);
   document.getElementById("activeProducts").textContent =
     String(products.filter((product) => product.is_active).length);
@@ -69,6 +83,11 @@ function renderProducts() {
     String(products.filter((product) => product.is_active && Number(product.stock_quantity) <= 0).length);
   document.getElementById("categoryCount").textContent = String(categories.length);
   document.getElementById("productCount").textContent = String(visibleProducts.length);
+  document.getElementById("productPageInfo").textContent = `Page ${productPage} of ${pageCount}`;
+  document.getElementById("productPageNumber").value = String(productPage);
+  document.getElementById("productPageNumber").max = String(pageCount);
+  document.getElementById("productPrevious").disabled = productPage <= 1;
+  document.getElementById("productNext").disabled = productPage >= pageCount;
 
   if (!visibleProducts.length) {
     rows.innerHTML = '<tr><td class="inventory-table-message" colspan="8">No products match your filters.</td></tr>';
@@ -76,7 +95,7 @@ function renderProducts() {
     return;
   }
 
-  rows.innerHTML = visibleProducts.map((product) => {
+  rows.innerHTML = pageProducts.map((product) => {
     const image = product.image_url
       ? `<img src="${escapeHtml(product.image_url)}" alt="" loading="lazy"><span class="inventory-image-placeholder" hidden></span>`
       : `<span class="inventory-image-placeholder">${escapeHtml(product.product_name.trim().charAt(0).toUpperCase())}</span>`;
@@ -96,7 +115,7 @@ function renderProducts() {
     </tr>`;
   }).join("");
   document.getElementById("productResults").textContent =
-    `Showing ${visibleProducts.length} of ${products.length} products`;
+    `Showing ${visibleProducts.length ? start + 1 : 0}–${Math.min(start + productPageSize, visibleProducts.length)} of ${visibleProducts.length} matching products`;
 
   rows.querySelectorAll("img").forEach((imageElement) => {
     imageElement.addEventListener("error", () => {
@@ -127,6 +146,7 @@ async function loadProducts() {
     products = data.products || [];
     categories = data.categories || [];
     populateCategories(categoryFilter.value === "all" ? "" : categoryFilter.value);
+    productPage = 1;
     renderProducts();
     return true;
   } catch (error) {
@@ -198,13 +218,33 @@ imageInput.addEventListener("change", () => {
   if (file) setImagePreview(URL.createObjectURL(file));
 });
 
-searchInput.addEventListener("input", renderProducts);
-categoryFilter.addEventListener("change", renderProducts);
-statusFilter.addEventListener("change", renderProducts);
+searchInput.addEventListener("input", () => { productPage = 1; renderProducts(); });
+categoryFilter.addEventListener("change", () => { productPage = 1; renderProducts(); });
+statusFilter.addEventListener("change", () => { productPage = 1; renderProducts(); });
+document.getElementById("productSort").addEventListener("change", () => { productPage = 1; renderProducts(); });
+document.getElementById("productPageSize").addEventListener("change", (event) => {
+  productPageSize = Number(event.target.value) || 25;
+  productPage = 1;
+  renderProducts();
+});
 document.getElementById("resetFilters").addEventListener("click", () => {
   searchInput.value = "";
   categoryFilter.value = "all";
   statusFilter.value = "all";
+  document.getElementById("productSort").value = "product_name:ASC";
+  productPage = 1;
+  renderProducts();
+});
+document.getElementById("productPrevious").addEventListener("click", () => {
+  productPage = Math.max(1, productPage - 1);
+  renderProducts();
+});
+document.getElementById("productNext").addEventListener("click", () => {
+  productPage += 1;
+  renderProducts();
+});
+document.getElementById("productGoPage").addEventListener("click", () => {
+  productPage = Math.max(1, Number(document.getElementById("productPageNumber").value) || 1);
   renderProducts();
 });
 

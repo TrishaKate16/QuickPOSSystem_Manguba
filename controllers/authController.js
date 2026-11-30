@@ -34,8 +34,10 @@ import {
   SaleDetail,
   StockMovement,
   CustomerPurchaseRequestItem,
+  AuditLog,
   sequelize,
 } from "../models/index.js";
+import { recordAudit } from "../services/auditService.js";
 
 export const initializeDatabase = async () => {
   try {
@@ -137,8 +139,8 @@ export const getPosProducts = async (req, res) => {
         category_id: product.category_id,
         ...(isAdmin ? {
           expiry_date: product.expiry_date,
-          image_url: product.image_url,
         } : {}),
+        image_url: product.image_url,
       })),
     });
   } catch (error) {
@@ -175,8 +177,8 @@ export const getPosProduct = async (req, res) => {
         category_name: product.category?.category_name || "",
         ...(req.session.role === "Administrator" ? {
           expiry_date: product.expiry_date,
-          image_url: product.image_url,
         } : {}),
+        image_url: product.image_url,
       },
     });
   } catch (error) {
@@ -207,19 +209,39 @@ export const getPosCustomers = async (_req, res) => {
 };
 
 export const createPosCategory = async (req, res) => {
+  let transaction;
   try {
     const categoryName = String(req.body.category_name || "").trim();
     if (!categoryName) return res.status(400).json({ message: "Category name is required" });
 
-    const existing = await Category.findOne({ where: { category_name: categoryName } });
-    if (existing) return res.status(400).json({ message: "Category already exists" });
+    transaction = await sequelize.transaction();
+    const existing = await Category.findOne({ where: { category_name: categoryName }, transaction });
+    if (existing) {
+      await transaction.rollback();
+      return res.status(400).json({ message: "Category already exists" });
+    }
 
-    const category = await Category.create({ category_name: categoryName });
+    const category = await Category.create({ category_name: categoryName }, { transaction });
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "category.created",
+      description: `Created category "${category.category_name}"`,
+      entityType: "category",
+      entityId: category.category_id,
+    }, { transaction });
+    await transaction.commit();
     return res.status(201).json({
       category_id: category.category_id,
       category_name: category.category_name,
     });
   } catch (error) {
+    if (transaction && !transaction.finished) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Unable to roll back category creation:", rollbackError);
+      }
+    }
     console.error("Unable to create category:", error);
     return res.status(500).json({ message: "Unable to create category" });
   }
@@ -233,20 +255,44 @@ export const updatePosCategory = async (req, res) => {
   }
   if (!categoryName) return res.status(400).json({ message: "Category name is required" });
 
+  let transaction;
   try {
-    const category = await Category.findByPk(categoryId);
-    if (!category) return res.status(404).json({ message: "Category not found" });
+    transaction = await sequelize.transaction();
+    const category = await Category.findByPk(categoryId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!category) {
+      await transaction.rollback();
+      return res.status(404).json({ message: "Category not found" });
+    }
     const duplicate = await Category.findOne({
       where: {
         category_name: categoryName,
         category_id: { [Op.ne]: categoryId },
       },
+      transaction,
     });
-    if (duplicate) return res.status(409).json({ message: "Category already exists" });
+    if (duplicate) {
+      await transaction.rollback();
+      return res.status(409).json({ message: "Category already exists" });
+    }
 
-    await category.update({ category_name: categoryName });
+    await category.update({ category_name: categoryName }, { transaction });
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "category.updated",
+      description: `Renamed category to "${category.category_name}"`,
+      entityType: "category",
+      entityId: category.category_id,
+    }, { transaction });
+    await transaction.commit();
     return res.json({ message: "Category updated successfully" });
   } catch (error) {
+    if (transaction && !transaction.finished) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Unable to roll back category update:", rollbackError);
+      }
+    }
     console.error("Unable to update category:", error);
     return res.status(500).json({ message: "Unable to update category" });
   }
@@ -258,12 +304,32 @@ export const deletePosCategory = async (req, res) => {
     return res.status(400).json({ message: "Invalid category" });
   }
 
+  let transaction;
   try {
-    const category = await Category.findByPk(categoryId);
-    if (!category) return res.status(404).json({ message: "Category not found" });
-    await category.destroy();
+    transaction = await sequelize.transaction();
+    const category = await Category.findByPk(categoryId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!category) {
+      await transaction.rollback();
+      return res.status(404).json({ message: "Category not found" });
+    }
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "category.deleted",
+      description: `Deleted category "${category.category_name}"`,
+      entityType: "category",
+      entityId: category.category_id,
+    }, { transaction });
+    await category.destroy({ transaction });
+    await transaction.commit();
     return res.json({ message: "Category deleted successfully" });
   } catch (error) {
+    if (transaction && !transaction.finished) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Unable to roll back category deletion:", rollbackError);
+      }
+    }
     if (error.name === "SequelizeForeignKeyConstraintError") {
       return res.status(409).json({ message: "Category cannot be deleted while products use it" });
     }
@@ -376,6 +442,13 @@ export const createPosProduct = async (req, res) => {
         note: "Initial stock",
       }, { transaction });
     }
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "product.created",
+      description: `Created product "${product.product_name}" with ${initialStock} ${product.unit} in stock`,
+      entityType: "product",
+      entityId: product.product_id,
+    }, { transaction });
     await transaction.commit();
     keepUploadedImage = Boolean(req.file);
     return res.status(201).json({ message: "Product added successfully", product_id: product.product_id });
@@ -434,7 +507,21 @@ export const updatePosProduct = async (req, res) => {
         balance_after: nextStock.toFixed(2),
         note: "Manual stock adjustment",
       }, { transaction });
+      await recordAudit({
+        userId: req.user.user_id,
+        action: "inventory.stock_adjusted",
+        description: `Adjusted "${product.product_name}" stock from ${previousStock} to ${nextStock} ${product.unit}`,
+        entityType: "product",
+        entityId: product.product_id,
+      }, { transaction });
     }
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "product.updated",
+      description: `Updated product "${product.product_name}"`,
+      entityType: "product",
+      entityId: product.product_id,
+    }, { transaction });
     await transaction.commit();
     keepUploadedImage = Boolean(req.file);
     return res.json({ message: "Product updated successfully" });
@@ -457,24 +544,55 @@ export const updatePosProduct = async (req, res) => {
 };
 
 export const deletePosProduct = async (req, res) => {
+  let transaction;
   try {
-    const product = await Product.findByPk(req.params.productId);
-    if (!product) return res.status(404).json({ message: "Product not found" });
+    transaction = await sequelize.transaction();
+    const product = await Product.findByPk(req.params.productId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!product) {
+      await transaction.rollback();
+      return res.status(404).json({ message: "Product not found" });
+    }
     const [saleCount, movementCount, purchaseRequestCount] = await Promise.all([
-      SaleDetail.count({ where: { product_id: product.product_id } }),
-      StockMovement.count({ where: { product_id: product.product_id } }),
-      CustomerPurchaseRequestItem.count({ where: { product_id: product.product_id } }),
+      SaleDetail.count({ where: { product_id: product.product_id }, transaction }),
+      StockMovement.count({ where: { product_id: product.product_id }, transaction }),
+      CustomerPurchaseRequestItem.count({ where: { product_id: product.product_id }, transaction }),
     ]);
     if (saleCount || movementCount || purchaseRequestCount) {
-      await product.update({ is_active: false });
+      await product.update({ is_active: false }, { transaction });
+      await recordAudit({
+        userId: req.user.user_id,
+        action: "product.archived",
+        description: `Archived product "${product.product_name}"`,
+        entityType: "product",
+        entityId: product.product_id,
+      }, { transaction });
+      await transaction.commit();
       return res.json({
         message: "Product archived because it has transaction, order, or stock history",
         archived: true,
       });
     }
-    await product.destroy();
+    await recordAudit({
+      userId: req.user.user_id,
+      action: "product.deleted",
+      description: `Deleted product "${product.product_name}"`,
+      entityType: "product",
+      entityId: product.product_id,
+    }, { transaction });
+    await product.destroy({ transaction });
+    await transaction.commit();
     return res.json({ message: "Product deleted successfully" });
   } catch (error) {
+    if (transaction && !transaction.finished) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Unable to roll back product deletion:", rollbackError);
+      }
+    }
     if (error.name === "SequelizeForeignKeyConstraintError") {
       return res.status(409).json({ message: "Product cannot be deleted because it is used in a sale or customer order" });
     }
@@ -609,6 +727,17 @@ export const loginUser = async (req, res) => {
     req.session.userId = user.user_id;
     req.session.username = user.username;
     req.session.role = user.role;
+    try {
+      await AuditLog.create({
+        user_id: user.user_id,
+        action: "auth.login",
+        description: `${user.username} signed in`,
+        entity_type: "user",
+        entity_id: user.user_id,
+      });
+    } catch (auditError) {
+      console.error("Unable to record login audit event:", auditError);
+    }
     req.flash("success_msg", "Logged in successfully");
     return res.redirect("/dashboard");
   } catch (error) {
@@ -664,7 +793,27 @@ export const registerUser = async (req, res) => {
   }
 };
 
-export const logoutUser = (req, res) => {
-  req.session.destroy();
-  res.redirect("/login");
+export const logoutUser = async (req, res) => {
+  const userId = req.session.userId;
+  const username = req.session.username;
+  try {
+    if (userId) {
+      await AuditLog.create({
+        user_id: userId,
+        action: "auth.logout",
+        description: `${username || "User"} signed out`,
+        entity_type: "user",
+        entity_id: userId,
+      });
+    }
+  } catch (error) {
+    console.error("Unable to record logout audit event:", error);
+  }
+  req.session.destroy((error) => {
+    if (error) {
+      console.error("Unable to destroy user session:", error);
+      return res.status(500).send("Unable to log out");
+    }
+    return res.redirect("/login");
+  });
 };
