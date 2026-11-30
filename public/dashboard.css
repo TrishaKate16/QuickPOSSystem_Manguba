@@ -15,7 +15,11 @@ body.pos-body { margin: 0; min-height: 100vh; overflow: hidden; background: #f4f
 .pos-layout.customer-view, .pos-layout.admin-view { grid-template-columns: minmax(0, 1fr); }
 .product-area { min-width: 0; padding: 18px 20px 28px; overflow-y: auto; }
 .product-toolbar { height: 44px; margin-bottom: 14px; display: grid; grid-template-columns: minmax(180px, 1fr) 170px; gap: 10px; }
-.search-control { border: 1px solid #dde5ef; border-radius: 8px; background: white; display: flex; align-items: center; gap: 8px; padding: 0 12px; }.search-control span { color: #8791a5; }.search-control input { width: 100%; border: 0; outline: 0; font-size: 13px; }
+.search-control { border: 1px solid #dde5ef; border-radius: 8px; background: white; display: flex; align-items: center; gap: 8px; padding: 0 12px; }.search-control span { color: #8791a5; }.search-control input { width: 100%; min-width: 0; flex: 1; border: 0; outline: 0; font-size: 13px; }
+.search-control > label { color: #8791a5; cursor: text; }
+.search-control > button { min-width: 62px; height: 30px; border: 1px solid #dfe5e3; border-radius: 6px; padding: 0 7px; background: #f7faf8; color: #315e46; font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.search-control > button kbd { margin-left: 2px; color: #718078; font: inherit; font-size: 9px; }
+.search-control > button:disabled { opacity: .48; cursor: not-allowed; }
 .product-toolbar select { border: 1px solid #dde5ef; border-radius: 8px; background: white; padding: 0 10px; color: #69748a; font-size: 12px; outline: 0; }
 .product-grid { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px; }
 .product-card { min-height: 142px; border: 1px solid #e3e9f2; border-radius: 9px; background: white; padding: 12px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; }
@@ -97,6 +101,13 @@ body.pos-body { margin: 0; min-height: 100vh; overflow: hidden; background: #f4f
 .login-brand { display: flex; align-items: center; gap: 10px; }.login-brand strong, .login-brand span { display: block; }.login-brand strong { font-size: 18px; }.login-brand span { margin-top: 2px; color: #8791a5; font-size: 11px; }
 .login-card h1 { margin: 28px 0 4px; font-size: 24px; }.login-card > p { margin: 0 0 20px; color: #8791a5; font-size: 13px; }
 .login-card form label { display: block; margin: 12px 0 6px; color: #69748a; font-size: 12px; font-weight: 700; }.login-card form input { width: 100%; height: 44px; border: 1px solid #dde5ef; border-radius: 7px; padding: 0 12px; outline: 0; }.login-card form input:focus { border-color: #1769e0; }.login-card form button { width: 100%; height: 46px; margin-top: 18px; border: 0; border-radius: 7px; background: #1769e0; color: white; font-weight: 700; }
+.login-card form .password-field { position: relative; }
+.login-card form .password-field input { padding-right: 48px; }
+.login-card form .password-field input::-ms-reveal { display: none; }
+.login-card form .password-field .password-toggle { position: absolute; top: 50%; right: 5px; width: 36px; height: 36px; margin: 0; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: #69748a; transform: translateY(-50%); cursor: pointer; }
+.password-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.login-card form .password-field .password-toggle:hover { background: #f0f3f6; }
+.login-card form .password-field .password-toggle:focus-visible { outline: 2px solid #1769e0; outline-offset: 1px; }
 .login-register { margin-top: 18px; text-align: center; color: #8791a5; font-size: 12px; }.login-register a { margin-left: 5px; color: #1769e0; font-weight: 700; text-decoration: none; }
 .login-error { border-radius: 7px; margin-bottom: 12px; padding: 10px; background: #fff1f1; color: #b42318; font-size: 12px; }
 .login-success { border-radius: 7px; margin-bottom: 12px; padding: 10px; background: #edf9f0; color: #176b38; font-size: 12px; }

@@ -17,11 +17,16 @@
         <div class="login-error" role="alert">{{this}}</div>
       {{/each}}
     {{/if}}
-    <form method="POST" action="/login">
+    <form method="POST" action="/login" autocomplete="off">
       <label for="username">Username</label>
-      <input id="username" name="username" type="text" autocomplete="username" required>
+      <input id="username" name="username" type="text" autocomplete="off" readonly required>
       <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <div class="password-field">
+        <input id="password" name="password" type="password" autocomplete="off" readonly required>
+        <button class="password-toggle" id="togglePassword" type="button" aria-label="Show password" aria-controls="password" aria-pressed="false">
+          <svg class="password-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        </button>
+      </div>
       <button type="submit">Sign in</button>
     </form>
     <div class="login-register">
@@ -29,4 +34,17 @@
       <a href="/register">Create account</a>
     </div>
   </main>
+  <script>
+    document.querySelectorAll("#username, #password").forEach((input) => {
+      input.addEventListener("focus", () => input.removeAttribute("readonly"), { once: true });
+    });
+    const passwordInput = document.getElementById("password");
+    const togglePassword = document.getElementById("togglePassword");
+    togglePassword.addEventListener("click", () => {
+      const showingPassword = passwordInput.type === "password";
+      passwordInput.type = showingPassword ? "text" : "password";
+      togglePassword.setAttribute("aria-label", showingPassword ? "Hide password" : "Show password");
+      togglePassword.setAttribute("aria-pressed", String(showingPassword));
+    });
+  </script>
 </body>

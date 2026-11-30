@@ -1,5 +1,6 @@
 const productGrid = document.getElementById("productGrid");
 const productSearch = document.getElementById("productSearch");
+const addSearchResultButton = document.getElementById("addSearchResult");
 const categoryFilter = document.getElementById("categoryFilter");
 const cartItems = document.getElementById("cartItems") || document.getElementById("customerCartItems");
 const cartCount = document.getElementById("cartCount");
@@ -507,6 +508,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 productSearch?.addEventListener("input", () => {
+  if (addSearchResultButton) addSearchResultButton.disabled = !productSearch.value.trim();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(loadProducts, 250);
 });
@@ -524,17 +526,16 @@ function clearSale() {
 }
 document.getElementById("clearCart")?.addEventListener("click", clearSale);
 
-productSearch?.addEventListener("keydown", async (event) => {
-  if (event.key !== "Enter" || !canManageCart) return;
-  event.preventDefault();
-  clearTimeout(searchTimer);
+async function addSearchedProductToCart() {
+  if (!productSearch) return;
   const term = productSearch.value.trim();
   if (!term) return;
+  clearTimeout(searchTimer);
   const matches = await loadProducts();
   const normalizedTerm = term.toLocaleLowerCase();
   const exactMatches = matches.filter((item) =>
-    item.barcode === term ||
-    item.sku === term ||
+    String(item.barcode || "").trim().toLocaleLowerCase() === normalizedTerm ||
+    String(item.sku || "").trim().toLocaleLowerCase() === normalizedTerm ||
     item.product_name.trim().toLocaleLowerCase() === normalizedTerm
   );
   const selectedProduct = exactMatches.length === 1
@@ -545,10 +546,19 @@ productSearch?.addEventListener("keydown", async (event) => {
   if (selectedProduct && addProductToCart(selectedProduct)) {
     activeCartProductId = selectedProduct.product_id;
     productSearch.value = "";
+    if (addSearchResultButton) addSearchResultButton.disabled = true;
     await loadProducts();
   } else if (matches.length > 1) {
     productGrid.querySelector(".product-card")?.focus();
   }
+}
+
+addSearchResultButton?.addEventListener("click", addSearchedProductToCart);
+
+productSearch?.addEventListener("keydown", async (event) => {
+  if (event.key !== "Enter" || !canManageCart) return;
+  event.preventDefault();
+  await addSearchedProductToCart();
 });
 
 document.addEventListener("keydown", (event) => {
@@ -558,12 +568,15 @@ document.addEventListener("keydown", (event) => {
     target.isContentEditable ||
     ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
   );
-  if (isTyping && !["F2", "F6", "F7", "F8"].includes(event.key)) return;
+  if (isTyping && !["F2", "F4", "F6", "F7", "F8"].includes(event.key)) return;
 
   if (event.key === "F2") {
     event.preventDefault();
     productSearch?.focus();
     productSearch?.select();
+  } else if (event.key === "F4") {
+    event.preventDefault();
+    addSearchedProductToCart();
   } else if (event.key === "F3") {
     event.preventDefault();
     const product = products.find((item) => item.product_id === activeCartProductId) || products[0];

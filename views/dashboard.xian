@@ -84,10 +84,11 @@
     <section class="pos-layout {{#if isCustomer}}customer-view{{/if}}{{#if isAdmin}}admin-view{{/if}}">
       <div class="product-area">
         <div class="product-toolbar">
-          <label class="search-control">
-            <span>⌕</span>
-            <input id="productSearch" type="search" placeholder="Search name, SKU, or scan barcode" autocomplete="off">
-          </label>
+          <div class="search-control">
+            <label for="productSearch" aria-label="Search products">⌕</label>
+            <input id="productSearch" type="search" placeholder="Search name, SKU, or scan barcode" autocomplete="off" aria-label="Search name, SKU, or scan barcode">
+            {{#if isCashier}}<button id="addSearchResult" type="button" aria-label="Add exact search match to cart (F4)" title="Add exact search match (F4)" disabled>Add <kbd>F4</kbd></button>{{/if}}
+          </div>
           <select id="categoryFilter" aria-label="Filter products by category">
             <option value="all">All Categories</option>
           </select>
@@ -124,7 +125,7 @@
           </div>
           <details class="pos-shortcuts">
             <summary>Keyboard shortcuts</summary>
-            <div><kbd>F2</kbd> Search products <kbd>Enter</kbd> Add matching result</div>
+            <div><kbd>F2</kbd> Search products <kbd>F4</kbd> Add exact code/name match <kbd>Enter</kbd> Add matching result</div>
             <div><kbd>F3</kbd> Add selected product <kbd>Alt</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> Change selected cart quantity</div>
             <div><kbd>Delete</kbd> Remove selected cart item <kbd>Ctrl</kbd> + <kbd>Backspace</kbd> Clear cart</div>
             <div><kbd>F6</kbd> Focus payment <kbd>F7</kbd> Complete sale <kbd>F8</kbd> Print receipt</div>

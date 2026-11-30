@@ -724,9 +724,17 @@ export const loginUser = async (req, res) => {
       return res.redirect("/login");
     }
 
-    req.session.userId = user.user_id;
-    req.session.username = user.username;
-    req.session.role = user.role;
+    try {
+      await new Promise((resolve, reject) => {
+        req.session.regenerate((error) => error ? reject(error) : resolve());
+      });
+      req.session.userId = user.user_id;
+      req.session.username = user.username;
+      req.session.role = user.role;
+    } catch (sessionError) {
+      console.error("Unable to create authenticated session:", sessionError);
+      return res.status(500).send("Unable to complete sign-in. Please try again.");
+    }
     try {
       await AuditLog.create({
         user_id: user.user_id,
@@ -738,7 +746,15 @@ export const loginUser = async (req, res) => {
     } catch (auditError) {
       console.error("Unable to record login audit event:", auditError);
     }
-    req.flash("success_msg", "Logged in successfully");
+    try {
+      req.flash("success_msg", "Logged in successfully");
+      await new Promise((resolve, reject) => {
+        req.session.save((error) => error ? reject(error) : resolve());
+      });
+    } catch (sessionError) {
+      console.error("Unable to save authenticated session:", sessionError);
+      return res.status(500).send("Unable to complete sign-in. Please try again.");
+    }
     return res.redirect("/dashboard");
   } catch (error) {
     console.error("Login failed:", error);
