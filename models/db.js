@@ -26,13 +26,43 @@
     
 import { Sequelize } from "sequelize";
 
+const mysqlUrlValue = process.env.MYSQL_URL || process.env.DATABASE_URL;
+let mysqlUrl;
+if (mysqlUrlValue) {
+  try {
+    mysqlUrl = new URL(mysqlUrlValue);
+    if (!["mysql:", "mysql2:"].includes(mysqlUrl.protocol)) {
+      throw new Error("Unsupported database URL scheme");
+    }
+  } catch {
+    throw new Error("MYSQL_URL or DATABASE_URL must be a valid MySQL connection URL");
+  }
+}
+
+export const databaseConfig = {
+  database: process.env.DB_NAME || process.env.MYSQLDATABASE ||
+    (mysqlUrl ? decodeURIComponent(mysqlUrl.pathname.slice(1)) : undefined),
+  username: process.env.DB_USER || process.env.MYSQLUSER ||
+    (mysqlUrl ? decodeURIComponent(mysqlUrl.username) : undefined),
+  password: process.env.DB_PASSWORD || process.env.MYSQLPASSWORD ||
+    (mysqlUrl ? decodeURIComponent(mysqlUrl.password) : undefined),
+  host: process.env.DB_HOST || process.env.MYSQLHOST || mysqlUrl?.hostname,
+  port: Number(process.env.DB_PORT || process.env.MYSQLPORT || mysqlUrl?.port || 3306),
+};
+
+if (process.env.NODE_ENV === "production" && !databaseConfig.host) {
+  throw new Error(
+    "Database host is not configured. Link Railway MySQL variables (MYSQLHOST or MYSQL_URL) to this service."
+  );
+}
+
 export const sequelize = new Sequelize(
-  process.env.DB_NAME || "quickpos_db",
-  process.env.DB_USER || "root",
-  process.env.DB_PASSWORD || "",
+  databaseConfig.database || "quickpos_db",
+  databaseConfig.username || "root",
+  databaseConfig.password || "",
   {
-    host: process.env.DB_HOST || "localhost",
-    port: Number(process.env.DB_PORT || 3306),
+    host: databaseConfig.host || "localhost",
+    port: databaseConfig.port,
     dialect: "mysql",
     logging: process.env.DB_LOGGING === "true" ? console.log : false,
     define: {

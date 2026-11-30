@@ -26,9 +26,11 @@
 import express from "express";
 import path from "path";
 import session from "express-session";
+import connectSessionSequelize from "connect-session-sequelize";
 import flash from "connect-flash";
 import router from "./routes/index.js";
 import { initializeDatabase } from "./controllers/authController.js";
+import { sequelize } from "./models/index.js";
 import fs from 'fs';
 import hbs from "hbs";
 import { fileURLToPath, pathToFileURL } from "url";
@@ -41,6 +43,13 @@ const __dirname = dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3000;
 const sessionSecret = process.env.SESSION_SECRET || randomBytes(32).toString("hex");
+const SequelizeStore = connectSessionSequelize(session.Store);
+const sessionStore = new SequelizeStore({
+  db: sequelize,
+  tableName: "sessions",
+  checkExpirationInterval: 15 * 60 * 1000,
+  expiration: 24 * 60 * 60 * 1000,
+});
 
 if (process.env.NODE_ENV === "production" && !process.env.SESSION_SECRET) {
   throw new Error("SESSION_SECRET must be configured in production");
@@ -52,8 +61,14 @@ app.use(express.static(path.join(process.cwd(), "public")));
 
 app.use(session({
   secret: sessionSecret,
+  store: sessionStore,
   resave: false,
-  saveUninitialized: false
+  saveUninitialized: false,
+  proxy: process.env.NODE_ENV === "production",
+  cookie: {
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+  },
 }));
 app.use(flash());
 
@@ -116,12 +131,14 @@ export default app;
 // Exported so the Electron main process can control startup itself.
 export const startServer = async (port = PORT) => {
   await initializeDatabase();
+  await sessionStore.sync();
 
   return new Promise((resolve, reject) => {
     const server = app.listen(port, () => {
       console.log(`QuickPOS running at http://localhost:${port}`);
       resolve(server);
     });
+    server.once("close", () => sessionStore.stopExpiringSessions());
     server.on("error", reject);
   });
 };
@@ -132,5 +149,8 @@ const isDirectRun =
   process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isDirectRun && !process.env.XIAN_ELECTRON) {
-  startServer();
+  startServer().catch((error) => {
+    console.error("QuickPOS startup failed:", error);
+    process.exitCode = 1;
+  });
 }
