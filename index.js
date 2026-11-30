@@ -31,6 +31,7 @@ import flash from "connect-flash";
 import router from "./routes/index.js";
 import { initializeDatabase } from "./controllers/authController.js";
 import { sequelize } from "./models/index.js";
+import { ensureIntegratedSchema } from "./models/ensureIntegratedSchema.js";
 import fs from 'fs';
 import hbs from "hbs";
 import { fileURLToPath, pathToFileURL } from "url";
@@ -131,6 +132,9 @@ export default app;
 // Exported so the Electron main process can control startup itself.
 export const startServer = async (port = PORT) => {
   await initializeDatabase();
+  // Create any missing tables (no-op on an existing database), then apply additive updates.
+  await sequelize.sync();
+  await ensureIntegratedSchema();
   await sessionStore.sync();
 
   return new Promise((resolve, reject) => {
