@@ -1,0 +1,31 @@
+{{> head}}
+<body class="login-body">
+  <main class="login-card">
+    <div class="login-brand">
+      <div class="brand-mark">Q</div>
+      <div><strong>QuickPOS</strong><span>Create customer account</span></div>
+    </div>
+    <h1>Create account</h1>
+    <p>Register to use the point of sale</p>
+    {{#if error_msg}}
+      {{#each error_msg}}
+        <div class="login-error" role="alert">{{this}}</div>
+      {{/each}}
+    {{/if}}
+    <form method="POST" action="/register">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" required>
+      <label for="name">Full name</label>
+      <input id="name" name="name" type="text" autocomplete="name">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="new-password" minlength="6" required>
+      <button type="submit">Create account</button>
+    </form>
+    <div class="login-register">
+      <span>Already have an account?</span>
+      <a href="/login">Sign in</a>
+    </div>
+  </main>
+</body>

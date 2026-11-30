@@ -1,0 +1,101 @@
+{{> head}}
+<body class="inventory-body">
+  <div class="inventory-app">
+    <aside class="inventory-sidebar">
+      <a class="inventory-brand" href="/dashboard">
+        <span class="inventory-brand-mark">Q</span>
+        <span><strong>QuickPOS</strong><small>Point of sale</small></span>
+      </a>
+      <nav class="inventory-nav" aria-label="Main navigation">
+        <a href="/dashboard"><span aria-hidden="true">▦</span>POS</a>
+        <a href="/products"><span aria-hidden="true">▣</span>Product</a>
+        <a href="/dashboard#sales-reports"><span aria-hidden="true">▥</span>Sales reports</a>
+        <a href="/dashboard#sales-transactions"><span aria-hidden="true">▤</span>Sales transactions</a>
+        <a href="/dashboard#cashier-report"><span aria-hidden="true">▧</span>Cashier report</a>
+        <a class="active" href="/users" aria-current="page"><span aria-hidden="true">♙</span>User management</a>
+      </nav>
+      <div class="inventory-sidebar-note">
+        <strong>Manage access</strong>
+        <span>Create accounts and keep user roles and status up to date.</span>
+      </div>
+      <div class="inventory-sidebar-user">
+        <span class="inventory-avatar">{{username}}</span>
+        <span><strong>{{username}}</strong><small>Administrator</small></span>
+      </div>
+      <form class="inventory-sidebar-logout" method="POST" action="/logout">
+        <button type="submit"><span aria-hidden="true">↪</span>Log out</button>
+      </form>
+    </aside>
+
+    <main class="inventory-main">
+      <header class="inventory-topbar">
+        <div class="inventory-breadcrumb"><a href="/dashboard">POS</a><span>/</span><strong>User management</strong></div>
+        <div class="inventory-top-actions">
+          <span class="inventory-user-name">{{username}}</span>
+          <span class="inventory-top-avatar" aria-hidden="true">{{username}}</span>
+        </div>
+      </header>
+
+      <section class="inventory-content user-management-content">
+        <div class="inventory-title-row">
+          <div>
+            <p class="inventory-eyebrow">Administration</p>
+            <h1>User management</h1>
+            <p class="inventory-description">Create accounts, assign roles, and manage access.</p>
+          </div>
+        </div>
+
+        <section class="inventory-products user-management-panel" aria-labelledby="userFormTitle">
+          <div class="inventory-products-heading">
+            <h2 id="userFormTitle">Create user</h2>
+            <p id="userPasswordHint">Password is required for new accounts. For edits, leave it blank to keep the current password.</p>
+          </div>
+          <form class="inventory-product-form user-management-form" id="userForm">
+            <input id="editingUserId" type="hidden">
+            <label>Username<input id="userUsername" type="text" maxlength="80" autocomplete="username" required></label>
+            <label>Full name<input id="userName" type="text" maxlength="120" autocomplete="name"></label>
+            <label>Email<input id="userEmail" type="email" maxlength="190" autocomplete="email"></label>
+            <label>Role<select id="userRole" required>
+              <option value="Administrator">Administrator</option>
+              <option value="Cashier">Cashier</option>
+              <option value="Staff">Staff</option>
+              <option value="Customer">Customer</option>
+            </select></label>
+            <label>Account status<select id="userStatus">
+              <option value="active">Active</option>
+              <option value="deactivated">Deactivated</option>
+            </select></label>
+            <label>Password<input id="userPassword" type="password" minlength="8" autocomplete="new-password" required></label>
+            <div class="inventory-form-actions user-management-actions">
+              <button class="inventory-secondary-button" type="button" id="cancelUserEdit" hidden>Cancel edit</button>
+              <button class="inventory-primary-button" type="submit" id="saveUserButton">Create user</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="inventory-products user-management-list" aria-labelledby="userListTitle">
+          <div class="inventory-products-heading">
+            <div>
+              <h2 id="userListTitle">User accounts <span id="userCount">0</span></h2>
+              <p>Review and edit account roles and status.</p>
+            </div>
+          </div>
+          <div class="inventory-table-wrap">
+            <table class="inventory-table user-management-table">
+              <thead>
+                <tr><th>Username</th><th>Full name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="userRows">
+                <tr><td class="inventory-table-message" colspan="6">Loading users…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="inventory-results" id="userResults" aria-live="polite"></p>
+        </section>
+        <div class="inventory-toast" id="userToast" role="status" aria-live="polite" hidden></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/users.js"></script>
+  {{> footer}}

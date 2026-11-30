@@ -1,0 +1,358 @@
+{{> head}}
+<body class="pos-body{{#if isAdmin}} inventory-body smart-admin-body{{/if}}" data-admin="{{isAdmin}}" data-username="{{username}}" data-role="{{role}}">
+  <main class="pos-shell">
+    {{#unless isAdmin}}
+    <header class="pos-header">
+      <div class="pos-brand">
+        <div class="brand-mark">Q</div>
+        <div><strong>QuickPOS</strong><span>Point of sale system</span></div>
+      </div>
+      <div class="header-actions">
+        {{#if isCashier}}
+        <button class="admin-button" id="openHistory" type="button">Transaction History</button>
+        <button class="admin-button purchase-requests-toggle" id="openPurchaseRequests" type="button">
+          Customer orders <span id="purchaseRequestCount" class="purchase-request-badge">0</span>
+        </button>
+        {{/if}}
+        {{#if isStaff}}
+        <button class="admin-button" id="openActivities" type="button">My Activities</button>
+        {{/if}}
+        {{#if isCustomer}}
+        <button class="admin-button" id="openHistory" type="button">My Purchases</button>
+        <button class="customer-cart-toggle" id="customerCartToggle" type="button" aria-label="Open shopping cart" aria-controls="customerCartDrawer" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.2 10.1a2 2 0 0 0 2 1.6h8.9a2 2 0 0 0 1.9-1.4L22 8H7"></path><circle cx="10" cy="20" r="1.5"></circle><circle cx="18" cy="20" r="1.5"></circle></svg>
+          <span id="customerCartCount" class="customer-cart-badge">0</span>
+        </button>
+        {{/if}}
+        <form method="POST" action="/logout"><button class="logout-button" type="submit">Logout</button></form>
+      </div>
+    </header>
+    {{/unless}}
+
+    {{#if success_msg}}
+      {{#each success_msg}}
+        <div class="pos-notice" role="status">{{this}}</div>
+      {{/each}}
+    {{/if}}
+
+    {{#if isAdmin}}
+    <div class="admin-dashboard smart-admin-dashboard">
+      <aside class="inventory-sidebar" aria-label="Administrator navigation">
+        <a class="inventory-brand" href="/dashboard">
+          <span class="inventory-brand-mark">Q</span>
+          <span><strong>QuickPOS</strong><small>Point of sale</small></span>
+        </a>
+        <nav class="inventory-nav" aria-label="Main navigation">
+          <a class="active" href="/dashboard" aria-current="page" data-workspace="pos"><span aria-hidden="true">▦</span>POS</a>
+          <a href="/products"><span aria-hidden="true">▣</span>Product</a>
+          <button class="inventory-nav-action" id="openSalesReports" data-workspace="sales-reports" type="button"><span aria-hidden="true">▥</span>Sales reports</button>
+          <button class="inventory-nav-action" id="openHistory" data-workspace="sales-transactions" type="button"><span aria-hidden="true">▤</span>Sales transactions</button>
+          <button class="inventory-nav-action" id="openCashierReports" data-workspace="cashier-report" type="button"><span aria-hidden="true">▧</span>Cashier report</button>
+          <a href="/users"><span aria-hidden="true">♙</span>User management</a>
+        </nav>
+        <div class="inventory-sidebar-note">
+          <strong>QuickPOS</strong>
+          <span>Manage checkout and user access in one place.</span>
+        </div>
+        <div class="inventory-sidebar-user">
+          <span class="inventory-avatar">{{username}}</span>
+          <span><strong>{{username}}</strong><small>Administrator</small></span>
+        </div>
+        <form class="admin-sidebar-logout" method="POST" action="/logout">
+          <button type="submit"><span aria-hidden="true">↪</span>Log out</button>
+        </form>
+      </aside>
+      <div class="admin-content">
+        <header class="inventory-topbar">
+          <div class="inventory-breadcrumb"><strong id="workspaceBreadcrumb">POS</strong></div>
+          <div class="inventory-top-actions">
+            <span class="inventory-user-name">{{username}}</span>
+            <span class="inventory-top-avatar" aria-hidden="true">{{username}}</span>
+          </div>
+        </header>
+        <div class="admin-workspace-content">
+          <div id="posWorkspace">
+          <section class="report-summary" id="adminSummary" aria-label="Business performance">
+            <article><span>Total sales</span><strong id="summarySales">₱0.00</strong></article>
+            <article><span>Transactions</span><strong id="summaryTransactions">0</strong></article>
+            <article><span>Average sale</span><strong id="summaryAverage">₱0.00</strong></article>
+            <article><span>Cashiers active in results</span><strong id="summaryCashiers">0</strong></article>
+          </section>
+    {{/if}}
+
+    <section class="pos-layout {{#if isCustomer}}customer-view{{/if}}{{#if isAdmin}}admin-view{{/if}}">
+      <div class="product-area">
+        <div class="product-toolbar">
+          <label class="search-control">
+            <span>⌕</span>
+            <input id="productSearch" type="search" placeholder="Search name, SKU, or scan barcode" autocomplete="off">
+          </label>
+          <select id="categoryFilter" aria-label="Filter products by category">
+            <option value="all">All Categories</option>
+          </select>
+        </div>
+        <div class="product-grid" id="productGrid">
+          <div class="empty-products">Loading products...</div>
+        </div>
+      </div>
+
+      {{#if isCashier}}
+      <aside class="customer-panel cashier-cart-panel">
+        <div class="cart-header">
+          <div><span>Checkout</span><h1>Shopping Cart</h1></div>
+          <strong id="cartCount">0 items</strong>
+        </div>
+        <div class="cart-items" id="cartItems">
+          <div class="empty-cart"><div>▣</div><strong>Your cart is empty</strong><span>Search or scan a product to begin</span></div>
+        </div>
+        <div class="cart-footer">
+          <label for="customerSelect">Customer (optional)</label>
+          <select class="customer-select" id="customerSelect"><option value="">Walk-in customer</option></select>
+          <div class="summary-row"><span>Subtotal</span><strong id="subtotalAmount">₱0.00</strong></div>
+          <div class="total-row"><span>Total</span><strong id="totalAmount">₱0.00</strong></div>
+          <label for="paymentAmount">Amount paid</label>
+          <div class="payment-control"><span>₱</span><input id="paymentAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
+          <div class="summary-row change-row"><span>Change</span><strong id="changeAmount">₱0.00</strong></div>
+          <div class="cart-actions">
+            <button class="clear-button" id="clearCart" type="button">Clear</button>
+            <button class="checkout-button" id="checkoutButton" type="button" disabled>Complete Sale</button>
+          </div>
+        </div>
+      </aside>
+      {{else if isStaff}}
+      <aside class="customer-panel">
+        <div class="cart-header">
+          <div><span>Read-only</span><h1>My Stock Activities</h1></div>
+          <strong id="activityCount">0 activities</strong>
+        </div>
+        <div class="customer-list" id="activityList">
+          <div class="empty-products">Loading activities...</div>
+        </div>
+      </aside>
+      {{/if}}
+    </section>
+    {{#if isAdmin}}
+          </div>
+          <section class="admin-page-workspace" id="adminReportWorkspace" hidden>
+            <div class="admin-page-heading">
+              <div><p>Reports</p><h1 id="reportsTitle">Sales Reports</h1></div>
+            </div>
+            <div class="history-filters">
+              <label>From <input id="reportFrom" type="date"></label>
+              <label>To <input id="reportTo" type="date"></label>
+              <button id="filterReport" type="button">Apply</button>
+            </div>
+            <div class="report-content" id="reportContent">Loading report...</div>
+          </section>
+          <section class="admin-page-workspace" id="adminHistoryWorkspace" hidden>
+            <div class="admin-page-heading">
+              <div><p>Sales</p><h1>Sales transactions</h1></div>
+            </div>
+            <div class="history-filters">
+              <label>From <input id="historyFrom" type="date"></label>
+              <label>To <input id="historyTo" type="date"></label>
+              <button id="filterHistory" type="button">Apply</button>
+            </div>
+            <div class="history-table-wrap">
+              <table class="data-table"><thead><tr><th>Transaction</th><th>Date</th><th>Cashier</th><th>Customer</th><th>Total</th><th></th></tr></thead>
+                <tbody id="historyRows"><tr><td colspan="6">Loading transactions...</td></tr></tbody>
+              </table>
+            </div>
+            <div class="history-pagination">
+              <button id="historyPrevious" type="button">Previous</button><span id="historyPageInfo">Page 1</span>
+              <button id="historyNext" type="button">Next</button>
+            </div>
+          </section>
+          </div>
+      </div>
+    </div>
+    {{/if}}
+  </main>
+
+  {{#if isCustomer}}
+  <div class="customer-cart-backdrop" id="customerCartBackdrop" hidden></div>
+  <aside class="customer-cart-drawer" id="customerCartDrawer" aria-label="Shopping cart" aria-hidden="true" hidden>
+    <header class="customer-cart-header">
+      <div><span>Your selections</span><h2>Shopping Cart</h2></div>
+      <button id="closeCustomerCart" type="button" aria-label="Close shopping cart">&times;</button>
+    </header>
+    <div class="customer-cart-items" id="customerCartItems">
+      <div class="empty-cart"><div>▣</div><strong>Your cart is empty</strong><span>Add products to see them here</span></div>
+    </div>
+    <footer class="customer-cart-footer">
+      <div class="customer-cart-total"><span>Estimated total</span><strong id="customerCartTotal">₱0.00</strong></div>
+      <p>Send your order to a cashier. Payment is completed at the cashier.</p>
+      <p class="customer-purchase-status" id="customerPurchaseStatus" role="status" hidden></p>
+      <button class="clear-button" id="clearCustomerCart" type="button" disabled>Clear cart</button>
+      <button class="customer-purchase-button" id="customerPurchaseButton" type="button" disabled>Purchase</button>
+    </footer>
+  </aside>
+  {{/if}}
+
+  {{#if isCashier}}
+  <div class="purchase-requests-overlay" id="purchaseRequestsOverlay" hidden>
+    <section class="purchase-requests-modal" role="dialog" aria-modal="true" aria-labelledby="purchaseRequestsTitle">
+      <header class="purchase-requests-header">
+        <div><span>Customer checkout requests</span><h2 id="purchaseRequestsTitle">Customer Orders</h2></div>
+        <button id="closePurchaseRequests" type="button" aria-label="Close customer orders">&times;</button>
+      </header>
+      <div class="purchase-requests-list" id="purchaseRequestsList">
+        <div class="empty-cart"><strong>Loading customer orders...</strong></div>
+      </div>
+    </section>
+  </div>
+  {{/if}}
+
+  {{#unless isStaff}}
+  <div class="receipt-overlay" id="receiptOverlay" hidden>
+    <div class="receipt-modal">
+      <div class="receipt-content" id="receiptContent"></div>
+      <div class="receipt-actions">
+        <button id="printReceipt" type="button">Print Receipt</button>
+        <button id="closeReceipt" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+  {{/unless}}
+
+  {{#if isAdmin}}
+  <div class="manager-overlay" id="productManager" hidden>
+    <div class="manager-modal">
+      <div class="manager-header">
+        <div><span>Administrator</span><h2>Products</h2></div>
+        <button id="closeProductManager" type="button" aria-label="Close">&times;</button>
+      </div>
+      <h3 class="manager-section-title">Add New Product</h3>
+      <form class="product-form" id="productForm">
+        <div>
+          <label for="managerProductName">Product name</label>
+          <input id="managerProductName" type="text" required>
+        </div>
+        <div>
+          <label for="managerSku">SKU (optional)</label>
+          <input id="managerSku" type="text">
+        </div>
+        <div>
+          <label for="managerBarcode">Barcode</label>
+          <input id="managerBarcode" type="text" maxlength="80" required>
+        </div>
+        <div>
+          <label for="managerBrand">Brand</label>
+          <input id="managerBrand" type="text" maxlength="80" required>
+        </div>
+        <div>
+          <label for="managerUnit">Unit</label>
+          <input id="managerUnit" type="text" value="pcs" required>
+        </div>
+        <div>
+          <label for="managerCategory">Category</label>
+          <select id="managerCategory" required></select>
+        </div>
+        <div>
+          <label for="managerPrice">Price</label>
+          <input id="managerPrice" type="number" min="0" step="0.01" required>
+        </div>
+        <div>
+          <label for="managerStock">Stock</label>
+          <input id="managerStock" type="number" min="0" step="0.01" required>
+        </div>
+        <div>
+          <label for="managerExpiry">Expiration date</label>
+          <input id="managerExpiry" type="date" required>
+        </div>
+        <div>
+          <label for="managerIsActive">Status</label>
+          <select id="managerIsActive"><option value="true">Active</option><option value="false">Inactive</option></select>
+        </div>
+        <div class="product-form-actions">
+          <button class="save-product-button" type="submit" id="saveProductButton">Add Product</button>
+        </div>
+      </form>
+      <div class="manager-list" id="managerProductList"></div>
+    </div>
+  </div>
+
+  <div class="manager-overlay" id="categoryManager" hidden>
+    <div class="manager-modal">
+      <div class="manager-header">
+        <div><span>Administrator</span><h2>Categories</h2></div>
+        <button id="closeCategoryManager" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form class="category-form" id="categoryForm">
+        <input id="editingCategoryId" type="hidden">
+        <label for="newCategoryName">Category name</label>
+        <input id="newCategoryName" type="text" placeholder="Enter category name" required>
+        <div class="category-form-actions">
+          <button id="cancelCategoryEdit" type="button" hidden>Cancel</button>
+          <button class="save-product-button" id="addCategoryButton" type="submit">Add Category</button>
+        </div>
+      </form>
+      <div class="manager-list" id="managerCategoryList"></div>
+    </div>
+  </div>
+
+  <div class="manager-overlay" id="editProductOverlay" hidden>
+    <div class="manager-modal">
+      <div class="manager-header">
+        <div><span>Administrator</span><h2>Edit Product</h2></div>
+        <button id="closeEditProduct" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form class="product-form" id="editProductForm">
+        <input id="editProductId" type="hidden">
+        <div><label for="editProductName">Product name</label><input id="editProductName" type="text" required></div>
+        <div><label for="editProductSku">SKU (optional)</label><input id="editProductSku" type="text"></div>
+        <div><label for="editProductBarcode">Barcode</label><input id="editProductBarcode" type="text" maxlength="80" required></div>
+        <div><label for="editProductBrand">Brand</label><input id="editProductBrand" type="text" maxlength="80" required></div>
+        <div><label for="editProductUnit">Unit</label><input id="editProductUnit" type="text" required></div>
+        <div><label for="editProductCategory">Category</label><select id="editProductCategory" required></select></div>
+        <div><label for="editProductPrice">Price</label><input id="editProductPrice" type="number" min="0" step="0.01" required></div>
+        <div><label for="editProductStock">Stock</label><input id="editProductStock" type="number" min="0" step="0.01" required></div>
+        <div><label for="editProductExpiry">Expiration date</label><input id="editProductExpiry" type="date" required></div>
+        <div><label for="editProductIsActive">Status</label><select id="editProductIsActive"><option value="true">Active</option><option value="false">Inactive</option></select></div>
+        <div class="product-form-actions">
+          <button type="button" id="cancelEditProduct">Cancel</button>
+          <button class="save-product-button" type="submit">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {{/if}}
+
+  {{#unless isAdmin}}
+  {{#unless isStaff}}
+  <div class="manager-overlay" id="historyOverlay" hidden>
+    <div class="manager-modal history-modal">
+      <div class="manager-header">
+        <div><span id="historyLabel">Transactions</span><h2 id="historyTitle">Transaction History</h2></div>
+        <button id="closeHistory" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="history-filters">
+        <label>From <input id="historyFrom" type="date"></label>
+        <label>To <input id="historyTo" type="date"></label>
+        <button id="filterHistory" type="button">Apply</button>
+      </div>
+      <div class="history-table-wrap">
+        <table class="data-table"><thead><tr><th>Transaction</th><th>Date</th><th>Cashier</th><th>Customer</th><th>Total</th><th></th></tr></thead>
+          <tbody id="historyRows"><tr><td colspan="6">Loading transactions...</td></tr></tbody>
+        </table>
+      </div>
+      <div class="history-pagination">
+        <button id="historyPrevious" type="button">Previous</button><span id="historyPageInfo">Page 1</span>
+        <button id="historyNext" type="button">Next</button>
+      </div>
+    </div>
+  </div>
+  {{/unless}}
+  {{/unless}}
+
+  <div class="receipt-overlay" id="productDetailOverlay" hidden>
+    <div class="receipt-modal">
+      <div class="receipt-content" id="productDetailContent"></div>
+      <div class="receipt-actions">
+        <button id="closeProductDetails" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/dashboard.js"></script>
